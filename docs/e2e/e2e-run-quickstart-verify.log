@@ -1,0 +1,49 @@
+→ 目标地址：http://127.0.0.1:5175
+端到端联调用例 base=http://127.0.0.1:5175
+
+[1/6] 健康检查
+  ✅ GET /api/health 200
+  ✅ pi 已安装
+      驱动=live 模型=mock/mock-model
+
+[2/6] 建会话
+  ✅ POST /api/sessions 拿到 sessionId
+
+[3/6] 全链路问答（技能 + MCP）
+      事件序列：session_ready → run_started → skill_invoked → mcp_call_started → mcp_call_finished → text_delta → text_delta → text_delta → final_answer → done
+  ✅ 事件顺序正确
+  ✅ 有 text_delta 流式片段
+  ✅ seq 从 1 起单调递增
+  ✅ session_ready 里有 weather-query 技能
+  ✅ session_ready 里 MCP 已连接
+  ✅ skill_invoked 是 weather-query（via=command）
+  ✅ MCP 调用真实发生（server/tool 正确）
+  ✅ MCP 返回结构化内容且非 error
+  ✅ 最终回答带 MCP 查到的气温
+  ✅ done 是最后一帧
+
+[4/6] 技能页停用 weather-query → 链路里不应再有 skill_invoked
+  ✅ PATCH 停用成功
+  ✅ GET /api/skills 反映停用
+      事件序列：session_ready → run_started → mcp_call_started → mcp_call_finished → text_delta → text_delta → text_delta → final_answer → done
+  ✅ 会话里技能已卸载（Pi 侧真相）
+  ✅ 停用后不再发 skill_invoked
+  ✅ 停用后整轮仍能正常结束
+  ✅ 恢复启用成功
+
+[5/6] MCP 页停用 mock-weather → 链路里不应再有 mcp_call_*
+  ✅ PATCH 停用成功
+  ✅ MCP 状态变为非 connected
+      事件序列：session_ready → run_started → skill_invoked → text_delta → text_delta → text_delta → text_delta → text_delta → text_delta → text_delta → text_delta → text_delta → final_answer → done
+  ✅ 停用后不再有 mcp_call_started
+  ✅ 技能仍生效（skill_invoked 还在）
+  ✅ 恢复启用后重新 connected
+
+[6/6] 仅技能链路（calculator 真跑脚本）
+      事件序列：session_ready → run_started → skill_invoked → text_delta → text_delta → text_delta → text_delta → final_answer → done
+  ✅ skill_invoked 是 calculator
+  ✅ 技能脚本真实执行（答案含 22）
+  ✅ 仅技能链路没有 MCP 调用
+
+结论：27/27 项通过，用时 13.2s
+PASS ✅ 技能调用与 MCP 调用均真实发生，启停操作确实影响问答链路

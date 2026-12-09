@@ -1,0 +1,9 @@
+# 后端依赖（Python 3.11+；本机 3.13 已验证）
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+PyYAML>=6.0
+
+# 测试
+pytest>=8.0
+httpx>=0.27

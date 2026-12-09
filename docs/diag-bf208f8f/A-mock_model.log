@@ -1,0 +1,27 @@
+[mock-model] listening on http://127.0.0.1:8898/v1 weather_tool=mcp__mock_weather__get_weather calc_dir=/Users/liuxuan/Documents/projects/agent-simple/backend/builtin_skills/calculator
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 60672)
+Traceback (most recent call last):
+  File "/Users/liuxuan/miniconda3/lib/python3.13/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/liuxuan/miniconda3/lib/python3.13/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/liuxuan/miniconda3/lib/python3.13/socketserver.py", line 766, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/Users/liuxuan/miniconda3/lib/python3.13/http/server.py", line 436, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/Users/liuxuan/miniconda3/lib/python3.13/http/server.py", line 404, in handle_one_request
+    self.raw_requestline = self.rfile.readline(65537)
+                           ~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/Users/liuxuan/miniconda3/lib/python3.13/socket.py", line 719, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+ConnectionResetError: [Errno 54] Connection reset by peer
+----------------------------------------
+[mock-model] req: tools=4 ['read', 'bash', 'mcp__mock_weather__get_weather', 'mcp__mock_weather__get_air_quality'] | user='REPRO-bf208f8f-211309' | tool_outputs=0
+[mock-model] "POST /v1/chat/completions HTTP/1.1" 200 -
+[mock-model] final text: 我已经收到你的问题，但没有可用工具返回数据，请检查技能与 MCP 配置。

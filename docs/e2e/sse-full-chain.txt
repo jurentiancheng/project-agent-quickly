@@ -1,0 +1,34 @@
+# 端到端 SSE 取证：2026-12-09 20:37:47 +0800
+# 会话 s_A9AEC5C26D ：POST /api/chat（经前端 dev server 代理 :5175）
+# message = /skill:weather-query 北京天气怎么样？请用技能和 MCP 工具查询
+
+event: session_ready
+data: {"seq": 1, "sessionId": "s_A9AEC5C26D", "model": {"provider": "mock", "id": "mock-model"}, "skills": [{"name": "calculator"}, {"name": "weather-query"}], "mcpServers": [{"name": "mock-weather", "state": "connected"}], "driver": "live"}
+
+event: run_started
+data: {"seq": 2, "runId": "run_1924f3c9", "requestId": "r_evidence", "at": "2026-12-09T20:37:47+08:00"}
+
+event: skill_invoked
+data: {"seq": 3, "runId": "run_1924f3c9", "skill": {"name": "weather-query", "description": "查询指定城市当前天气与空气质量。Use when the user asks about weather, temperature, 天气, 气温, 下雨."}, "via": "command"}
+
+event: mcp_call_started
+data: {"seq": 4, "runId": "run_1924f3c9", "callId": "call_mock_1", "server": "mock-weather", "tool": "get_weather", "fullName": "mcp__mock_weather__get_weather", "args": {"city": "北京"}}
+
+event: mcp_call_finished
+data: {"seq": 5, "runId": "run_1924f3c9", "callId": "call_mock_1", "server": "mock-weather", "tool": "get_weather", "isError": false, "durationMs": 2, "outputText": "{\"city\": \"北京\", \"temp\": 21, \"cond\": \"晴\", \"observedAt\": \"2026-12-09T20:37:47+08:00\"}", "truncated": false, "structuredContent": {"city": "北京", "temp": 21, "cond": "晴", "observedAt": "2026-12-09T20:37:47+08:00"}}
+
+event: text_delta
+data: {"seq": 6, "runId": "run_1924f3c9", "delta": "北京当前"}
+
+event: text_delta
+data: {"seq": 7, "runId": "run_1924f3c9", "delta": " 21℃"}
+
+event: text_delta
+data: {"seq": 8, "runId": "run_1924f3c9", "delta": "，晴。"}
+
+event: final_answer
+data: {"seq": 9, "runId": "run_1924f3c9", "messageId": "msg_1", "text": "北京当前 21℃，晴。", "stopReason": "stop", "truncated": false, "usage": {"input": 0, "output": 0, "totalTokens": 0}}
+
+event: done
+data: {"seq": 10, "runId": "run_1924f3c9", "stopReason": "stop", "messageCount": 3}
+

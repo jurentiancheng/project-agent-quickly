@@ -1,0 +1,26 @@
+{
+  "name": "agent-simple",
+  "version": "1.0.0",
+  "description": "Pi 智能体基座 Demo（后端 FastAPI + 前端 React）",
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "dev": "bash scripts/dev.sh",
+    "e2e": "bash scripts/e2e.sh",
+    "spike:bootstrap": "bash spike/bootstrap.sh",
+    "spike:model": "python3 spike/mock_model.py 8899 mcp__mock_weather__get_weather",
+    "spike:chain": "python3 spike/probe_agentdir.py . spike/.agent",
+    "spike:mcp": "node_modules/.bin/pi --agent-dir spike/.agent mcp list --json",
+    "backend:model": "bash backend/scripts/mock_model.sh",
+    "backend:dev": "bash backend/scripts/dev.sh",
+    "backend:test": "cd backend && python3 -m pytest",
+    "backend:smoke": "bash backend/scripts/curl_smoke.sh",
+    "backend:probe": "python3 backend/tools/probe_live.py"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.8.0"
+  }
+}
