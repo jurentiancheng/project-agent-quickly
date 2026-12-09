@@ -133,7 +133,14 @@ def main() -> int:
         check("GET /api/health 200", status == 200, f"status={status}")
         check("pi 已安装", bool(health.get("pi", {}).get("installed")), str(health.get("pi")))
         provider = (health.get("model") or {}).get("provider")
-        print(f"      驱动={health.get('driver')} 模型={provider}/{(health.get('model') or {}).get('id')}")
+        # 用「端点是不是 mock」判断该不该做强断言，而不是只看 provider 名：
+        # 配了真实 provider 名却指向本地假模型时（--with-mock-model / 零配置 Demo）也要断言。
+        model_meta = health.get("model") or {}
+        mock_endpoint = model_meta.get("mockEndpoint")
+        if mock_endpoint is None:  # 老后端没有这个字段时的兜底
+            mock_endpoint = provider == "mock"
+        print(f"      驱动={health.get('driver')} 模型={provider}/{(health.get('model') or {}).get('id')}"
+              f" 端点={model_meta.get('baseUrl')}（来源 {model_meta.get('baseUrlSource')}）")
 
         # ---------------------------------------------------------------- 1 建会话
         print("\n[2/6] 建会话")
@@ -220,10 +227,10 @@ def main() -> int:
         check("skill_invoked 是 calculator", calc_skill.get("skill", {}).get("name") == "calculator",
               json.dumps(calc_skill, ensure_ascii=False)[:160])
         calc_final = str(first(events_calc, "final_answer").get("text", ""))
-        if provider == "mock":
+        if mock_endpoint:
             check("技能脚本真实执行（答案含 22）", "22" in calc_final, calc_final[:120])
         else:
-            print(f"      （真实模型，跳过「答案含 22」强断言）回答：{calc_final[:80]}")
+            print(f"      （真实模型端点，跳过「答案含 22」强断言）回答：{calc_final[:80]}")
         check("仅技能链路没有 MCP 调用", "mcp_call_started" not in calc_names, f"实际={calc_names}")
 
         restored = True

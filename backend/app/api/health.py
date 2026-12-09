@@ -58,15 +58,32 @@ async def health(request: Request) -> dict[str, Any]:
 
     sessions = registry.stats()
     degraded = (not installed) or any(s.status == "degraded" for s in registry.sessions.values())
+    # driver = 配置意图（live/mock）。以前这里在「pi 没装」时把 live 改写成 mock，
+    # 恰好把「配了真实模型但走不到」这件事藏了起来；现在用 effectiveDriver 明确表达后果。
     driver = "mock" if settings.driver == "mock" else "live"
-    if not installed and settings.driver != "mock":
-        driver = "mock"
+    effective_driver = driver
+    if not installed and driver == "live":
+        can_degrade = settings.allow_degrade or (
+            settings.driver == "auto" and not settings.real_model_configured
+        )
+        effective_driver = "mock" if can_degrade else "unavailable"
 
     return {
         "status": "degraded" if degraded else "ok",
         "driver": driver,
+        "effectiveDriver": effective_driver,
         "pi": {"installed": installed, "version": version, "path": settings.pi_bin},
-        "model": {"provider": settings.model_provider, "id": settings.model_id},
+        "model": {
+            "provider": settings.model_provider,
+            "id": settings.model_id,
+            "name": settings.model_name,
+            # 排障要点：baseUrl 是 models.json 里真正的端点，provider/model 名对也可能打偏
+            "baseUrl": settings.model_base_url,
+            "baseUrlSource": settings.model_base_url_source,
+            "mockEndpoint": settings.is_mock_endpoint(settings.model_base_url),
+            "realModelConfigured": settings.real_model_configured,
+            "allowDegrade": settings.allow_degrade,
+        },
         "sessions": sessions,
         "skills": {"enabled": len(names["enabled"]), "disabled": len(names["disabled"])},
         "mcp": {"servers": len(merged), "connected": connected},

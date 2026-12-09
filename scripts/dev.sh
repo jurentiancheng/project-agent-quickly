@@ -6,10 +6,20 @@
 #   BACKEND_PORT=8010 FRONTEND_PORT=5200 bash scripts/dev.sh
 #   bash scripts/dev.sh --no-frontend         # 只起后端（跑自动化联调/curl 用）
 #   bash scripts/dev.sh --no-mock-model       # 已有真实模型（backend/.env 指向真实端点）
+#   bash scripts/dev.sh --with-mock-model     # 强制用 mock 模型（自动化联调要确定性时）
+#
+# 模型端点由谁决定（本文件最关键的规则）：
+# - 只有在「配置里没有真实端点」时才自动起 mock 模型、并把后端指向它（零配置 Demo 体验）。
+# - backend/.env 配了非本机端点（如 https://api.babelark.ai/v1）时一个变量都不注入，
+#   让后端自己读 .env，同时不再起 mock 模型。
+# - --with-mock-model 是显式选择 mock（e2e 用它保证跑的是确定性假模型，不烧真实 token）。
+# - 历史坑：这里以前无条件注入 PI_MODEL_BASE_URL=127.0.0.1:<mock端口>，而
+#   backend/scripts/dev.sh 加载 .env 用「已存在变量不覆盖」，真实端点被静默丢弃 →
+#   真实 LLM 配置形同虚设，问答全打到 mock。
 #
 # 设计要点：
 # - 端口占用自动向后找空闲端口；前端加 --strictPort，保证打印出来的地址就是真实地址。
-# - 环境变量优先于 backend/.env（backend/scripts/dev.sh 已按"已存在变量不覆盖"加载）。
+# - 就绪横幅里的 model 地址取自 /api/health（后端真实生效值），不取本脚本的变量。
 # - 日志统一落在 .dev-logs/（已 gitignore），排查链路先看这里 + runtime/logs/<sid>.jsonl。
 set -euo pipefail
 
@@ -18,12 +28,14 @@ cd "$REPO"
 
 WITH_FRONTEND=1
 WITH_MOCK_MODEL=1
+FORCE_MOCK_MODEL=0
 for arg in "$@"; do
   case "$arg" in
     --no-frontend)   WITH_FRONTEND=0 ;;
     --no-mock-model) WITH_MOCK_MODEL=0 ;;
-    -h|--help)       sed -n '2,16p' "$0"; exit 0 ;;
-    *) echo "未知参数：${arg}（可用：--no-frontend --no-mock-model）" >&2; exit 2 ;;
+    --with-mock-model) WITH_MOCK_MODEL=1; FORCE_MOCK_MODEL=1 ;;
+    -h|--help)       sed -n '2,24p' "$0"; exit 0 ;;
+    *) echo "未知参数：${arg}（可用：--no-frontend --no-mock-model --with-mock-model）" >&2; exit 2 ;;
   esac
 done
 
@@ -106,17 +118,78 @@ wait_tcp() { # $1=port $2=超时秒 $3=说明（mock 模型只实现 chat/comple
   return 1
 }
 
-# ---------------------------------------------------------------- mock 模型
-MODEL_BASE="http://127.0.0.1:${MODEL_PORT}/v1"
-if [[ "$WITH_MOCK_MODEL" == "1" ]]; then
+# ---------------------------------------------------------------- 模型端点
+# 取「后端真正会用的端点」：进程环境变量 > backend/.env > backend/.env.example
+# （与 backend/scripts/dev.sh 的加载顺序完全一致，否则判断和实际会打架）
+env_file_value() { # $1=键名 → 打印第一个命中值；只在第一个存在的文件里找（同 if/elif 语义）
+  local key="$1" file line val
+  for file in "$REPO/backend/.env" "$REPO/backend/.env.example"; do
+    [[ -f "$file" ]] || continue
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      line="${line%$'\r'}"
+      [[ -z "${line// }" || "$line" == \#* ]] && continue
+      [[ "${line%%=*}" == "$key" ]] || continue
+      val="${line#*=}"
+      case "$val" in
+        \"*\") val="${val:1:${#val}-2}" ;;
+        \'*\') val="${val:1:${#val}-2}" ;;
+      esac
+      printf '%s' "$val"
+      return 0
+    done <"$file"
+    return 0
+  done
+  printf ''
+}
+
+configured_endpoint() {
+  if [[ -n "${PI_MODEL_BASE_URL:-}" ]]; then
+    printf '%s' "$PI_MODEL_BASE_URL"
+    return 0
+  fi
+  env_file_value PI_MODEL_BASE_URL
+}
+
+is_local_endpoint() { # 空 / 127.0.0.1 / localhost / 带 mock → 「没有真实端点」
+  local url lower
+  url="${1:-}"
+  [[ -z "$url" ]] && return 0
+  lower="$(printf '%s' "$url" | tr '[:upper:]' '[:lower:]')"
+  case "$lower" in
+    *mock*|*127.0.0.1*|*localhost*|*0.0.0.0*|*"::1"*) return 0 ;;
+  esac
+  return 1
+}
+
+CONFIGURED_BASE="$(configured_endpoint)"
+MODEL_BASE=""   # 非空 = 本次把后端指向本地 mock 模型
+USE_MOCK_MODEL=0
+if [[ "$FORCE_MOCK_MODEL" == "1" ]]; then
+  USE_MOCK_MODEL=1
+  echo "→ 显式指定 mock 模型（--with-mock-model），后端将被指向本地假模型"
+elif [[ "$WITH_MOCK_MODEL" == "1" ]] && is_local_endpoint "$CONFIGURED_BASE"; then
+  USE_MOCK_MODEL=1
+fi
+
+if [[ "$USE_MOCK_MODEL" == "1" ]]; then
   MODEL_PORT="$(free_port "$MODEL_PORT")"
   MODEL_BASE="http://127.0.0.1:${MODEL_PORT}/v1"
   start "mock 模型" "mock_model.log" env MOCK_MODEL_PORT="$MODEL_PORT" bash backend/scripts/mock_model.sh
   wait_tcp "$MODEL_PORT" 20 "mock 模型"
+elif [[ "$WITH_MOCK_MODEL" == "1" ]]; then
+  echo "→ 配置里已有真实模型端点，跳过 mock 模型：${CONFIGURED_BASE}"
+else
+  echo "⚠ --no-mock-model：未启动 mock 模型，且配置里也没有真实端点（${CONFIGURED_BASE:-未配置}）" >&2
+  echo "  请把 backend/.env 的 PI_MODEL_BASE_URL 指向真实端点，否则调用模型会失败。" >&2
 fi
 
 # ---------------------------------------------------------------- 后端
-start "后端" "backend.log" env PORT="$BACKEND_PORT" PI_MODEL_BASE_URL="$MODEL_BASE" bash backend/scripts/dev.sh
+# 只有真的起了 mock 模型才注入端点；否则一个变量都不加，后端按 .env 自己解析
+if [[ -n "$MODEL_BASE" ]]; then
+  start "后端" "backend.log" env PORT="$BACKEND_PORT" PI_MODEL_BASE_URL="$MODEL_BASE" bash backend/scripts/dev.sh
+else
+  start "后端" "backend.log" env PORT="$BACKEND_PORT" bash backend/scripts/dev.sh
+fi
 
 if ! wait_http "http://127.0.0.1:${BACKEND_PORT}/api/health" 60 "后端"; then
   echo "---- 后端日志尾部 ----" >&2
@@ -124,7 +197,22 @@ if ! wait_http "http://127.0.0.1:${BACKEND_PORT}/api/health" 60 "后端"; then
   exit 1
 fi
 HEALTH="$(curl -s "http://127.0.0.1:${BACKEND_PORT}/api/health")"
-DRIVER="$(printf '%s' "$HEALTH" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get("driver"))')"
+# 就绪信息一律以 /api/health 为准（后端真实生效值），避免"脚本说的"和"实际打的"不一致
+HEALTH_TSV="$(printf '%s' "$HEALTH" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+m = d.get("model") or {}
+print("\t".join([
+    str(d.get("driver") or ""),
+    str(d.get("effectiveDriver") or d.get("driver") or ""),
+    str(m.get("baseUrl") or ""),
+    str(m.get("baseUrlSource") or ""),
+]))
+')"
+IFS=$'\t' read -r DRIVER EFFECTIVE_DRIVER EFFECTIVE_BASE BASE_SOURCE <<<"$HEALTH_TSV" || true
+# 后端真实端点优先（mock 模式 / 真实端点都适用），兜底用脚本自己的判断
+MODEL_BASE="${EFFECTIVE_BASE:-$MODEL_BASE}"
+EFFECTIVE_DRIVER="${EFFECTIVE_DRIVER:-$DRIVER}"
 
 # ---------------------------------------------------------------- 前端
 FRONTEND_URL=""
@@ -151,7 +239,7 @@ EOF2
 
 cat <<EOF
 
-✅ Demo 已就绪    后端驱动：${DRIVER}（model ${MODEL_BASE}）
+✅ Demo 已就绪    后端驱动：${EFFECTIVE_DRIVER}（model ${MODEL_BASE:-未配置}  ← ${BASE_SOURCE:-未知来源}）
 
    后端      http://127.0.0.1:${BACKEND_PORT}      (健康 /api/health，文档 /docs)
    前端      ${FRONTEND_URL:-未启动}

@@ -58,9 +58,22 @@ npm --prefix frontend run dev -- --port 5173   # 终端 C：前端 :5173（VITE_
 
 ### 接真实模型
 
-只改 `backend/.env` 顶部 6 行（`PI_DRIVER=live`、`PI_MODEL_PROVIDER/ID/NAME/BASE_URL`、`PI_API_KEY`），
-然后 `bash scripts/dev.sh --no-mock-model`。`models.json` 里只写 `${PI_API_KEY}` 变量名，key 只经子进程 env 注入。
+只改 `backend/.env` 顶部几行（`PI_DRIVER=live`、`PI_MODEL_PROVIDER/ID/NAME/BASE_URL`、`PI_API_KEY`），
+然后 `bash scripts/dev.sh` 即可 —— 脚本会检测到"配置里有真实端点"，**不再起 mock 模型、也不再
+注入 `PI_MODEL_BASE_URL`**（历史上这里无条件注入 mock 端口，把真实端点静默盖掉，导致问答全打到 mock）。
+`models.json` 里只写 `${PI_API_KEY}` 变量名，key 只经子进程 env 注入。
 **模型必须支持 tool calling**，否则不会有 `skill_invoked` / `mcp_call_*`（表现：只回文字）。
+
+自查（三行就能看出"到底打到哪"）：
+
+```bash
+curl -s http://127.0.0.1:8000/api/health | python3 -m json.tool | grep -A7 '"model"'
+# model.baseUrl         真实请求的端点（pi 只从 models.json 读这个值）
+# model.baseUrlSource   env / dotenv / default —— 配了 .env 却显示 env，就是被外部变量压过了
+# model.mockEndpoint    true = 打到本地假模型
+```
+
+需要强制用假模型（例如 CI 里要确定性输出）时显式加 `--with-mock-model`。
 
 ---
 

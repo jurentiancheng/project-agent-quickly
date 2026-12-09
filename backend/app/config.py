@@ -3,6 +3,9 @@
 设计要点：
 - 纯 dataclass，不依赖 pydantic-settings，方便单测里直接构造。
 - 所有路径都相对仓库根目录解析为绝对路径。
+- 自带极简 dotenv 加载（不引 python-dotenv）：直接 `uvicorn app.main:create_app`
+  也能读到 backend/.env，不再"只有走 backend/scripts/dev.sh 才加载配置"。
+  优先级：真实进程环境变量 > backend/.env > backend/.env.example > 内置默认值。
 """
 from __future__ import annotations
 
@@ -10,10 +13,14 @@ import os
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlparse
 
 # backend/app/config.py -> backend/app -> backend -> <repo>
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BACKEND_ROOT = REPO_ROOT / "backend"
+
+# 本机回环地址：这些端点只可能是本地 mock 模型（或本地自建推理服务），不算"真实 LLM 配置"
+_LOCAL_HOSTS = {"127.0.0.1", "localhost", "0.0.0.0", "::1", "[::1]"}
 
 
 def _env(name: str, default: str = "") -> str:
@@ -21,6 +28,77 @@ def _env(name: str, default: str = "") -> str:
     if value is None or value == "":
         return default
     return value
+
+
+# ---------------------------------------------------------------- 极简 dotenv
+_dotenv_loaded = False
+_dotenv_keys: set[str] = set()
+
+
+def _parse_env_file(path: Path) -> dict[str, str]:
+    """按行解析 KEY=VALUE（跳过注释/空行，剥引号），与 backend/scripts/dev.sh 同语义。"""
+    out: dict[str, str] = {}
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return out
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, val = line.partition("=")
+        key = key.strip()
+        if not key.isidentifier():
+            continue
+        val = val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
+            val = val[1:-1]
+        out[key] = val
+    return out
+
+
+def load_dotenv(override: bool = False) -> None:
+    """把 backend/.env（缺省时退到 .env.example）灌进 os.environ。
+
+    - 默认不覆盖已存在的环境变量：命令行/容器注入优先，与 backend/scripts/dev.sh 一致。
+    - 可用 `PI_LOAD_DOTENV=0` 关闭（测试里用它保证不受本机 .env 影响）。
+    - 只加载第一个存在的文件，不做两份叠加 —— 与 dev.sh 的 if/elif 保持同一优先级。
+    """
+    global _dotenv_loaded
+    if _dotenv_loaded:
+        return
+    _dotenv_loaded = True
+    if os.environ.get("PI_LOAD_DOTENV", "1").strip().lower() in {"0", "false", "no", "off"}:
+        return
+    for path in (BACKEND_ROOT / ".env", BACKEND_ROOT / ".env.example"):
+        if not path.is_file():
+            continue
+        for key, val in _parse_env_file(path).items():
+            if key in os.environ and not override:
+                continue
+            os.environ[key] = val
+            _dotenv_keys.add(key)
+        return
+
+
+def _env_source(name: str) -> str:
+    """变量来源：env（真实外部环境变量）/ dotenv（来自 .env 文件）/ default（代码默认值）。
+
+    注意 backend/scripts/dev.sh 会把 .env 的内容 export 成进程环境变量，光看 os.environ
+    分不清"用户导出的"和"脚本从 .env 读的"。所以用 `PI_CONFIG_ENV_FILE` 标记那种情况：
+    值与标记文件里的值一致 → dotenv；不一致（被外层覆盖）→ env。排障时这一行就是答案。
+    """
+    value = os.environ.get(name)
+    if value is None or value == "":
+        return "default"
+    if name in _dotenv_keys:
+        return "dotenv"
+    marker = os.environ.get("PI_CONFIG_ENV_FILE", "").strip()
+    if marker:
+        file_values = _parse_env_file(Path(marker))
+        if file_values.get(name) == value:
+            return "dotenv"
+    return "env"
 
 
 def _env_int(name: str, default: int) -> int:
@@ -79,6 +157,12 @@ class Settings:
     api_key_env: str = "PI_API_KEY"
     api_key_value: str = "mock-key"
 
+    # 端点来源：env / dotenv / default（排障用：一眼看出"配了但没生效"）
+    model_base_url_source: str = "default"
+    # pi 起不来时是否允许降级到内置 Mock 驱动（默认不允许。
+    # 有真实 LLM 配置时静默降级 = 用户看到"答非所问但 status=ready"，绝不接受）
+    allow_degrade: bool = False
+
     # 工具白名单：技能要跑脚本必须有 bash；read 用于读 SKILL.md。
     # 注意（实测）：一旦给了 --tools，MCP 工具也会被白名单卡掉，必须显式带 mcp__*
     tools: str = "read,bash,mcp__*"
@@ -129,6 +213,31 @@ class Settings:
     def mcp_servers_dir(self) -> Path:
         return BACKEND_ROOT / "mcp_servers"
 
+    # ---------------------------------------------------------------- 模型端点
+    @staticmethod
+    def is_mock_endpoint(url: str) -> bool:
+        """空端点 / 回环地址 / URL 里带 mock 的，都算 mock 端点（= 没有真实 LLM 配置）。"""
+        if not url:
+            return True
+        low = url.strip().lower()
+        if "mock" in low:
+            return True
+        try:
+            host = (urlparse(low).hostname or "").strip()
+        except ValueError:
+            return False
+        return host in _LOCAL_HOSTS
+
+    @property
+    def real_model_configured(self) -> bool:
+        """是否真的配了可用的真实模型（端点非 mock + provider 非 mock）。
+
+        这个判断决定「能不能降到 mock」：一旦成立，mock 一律不许出现。
+        """
+        if self.is_mock_endpoint(self.model_base_url):
+            return False
+        return (self.model_provider or "").strip().lower() not in {"", "mock"}
+
     def ensure_dirs(self) -> None:
         for d in (
             self.runtime_dir,
@@ -142,6 +251,8 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
+        # 先加载 .env（不覆盖真实环境变量）：直接起 uvicorn 也能拿到配置
+        load_dotenv()
         base_url = _env("PI_MODEL_BASE_URL", "http://127.0.0.1:8899/v1")
         return cls(
             driver=_env("PI_DRIVER", "auto").strip().lower() or "auto",
@@ -156,6 +267,8 @@ class Settings:
             model_max_tokens=_env_int("PI_MODEL_MAX_TOKENS", 4096),
             api_key_env=_env("PI_API_KEY_ENV", "PI_API_KEY"),
             api_key_value=_env("PI_API_KEY", "mock-key"),
+            model_base_url_source=_env_source("PI_MODEL_BASE_URL"),
+            allow_degrade=_env_bool("PI_ALLOW_DEGRADE", False),
             tools=_env("PI_TOOLS", "read,bash,mcp__*"),
             run_timeout_sec=_env_int("PI_TIMEOUT_SEC", 180),
             idle_timeout_sec=_env_int("PI_IDLE_TIMEOUT_SEC", 900),

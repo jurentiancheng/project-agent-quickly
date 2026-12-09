@@ -64,6 +64,9 @@ class EventTranslator:
 
         self.final_emitted = False
         self.stop_reason = "stop"
+        # 模型侧硬失败（连接被拒 / 401 / 超时）：必须变成 run_error，不能伪装成正常空回答
+        self.model_error: str | None = None
+        self.error_emitted = False
         self.usage: dict[str, Any] = {}
         self.message_count = 0
         # 逐轮累积：pi 的 text_delta 是增量的，final_answer 用 message_end 的权威内容
@@ -187,6 +190,14 @@ class EventTranslator:
             return []
         stop_reason = message.get("stopReason")
         text = _content_text(message.get("content"))
+        if stop_reason == "error":
+            # 硬断言 3：模型连不上（ECONNREFUSED / 401 / 超时）绝不能变成「一次正常的空回答」。
+            # Pi 会自己重试 3 次，这里只记录；真正的 run_error 在 auto_retry_end（重试耗尽）
+            # 或 agent_settled（没有重试）时发一次，避免刷出多条。
+            self.model_error = str(message.get("errorMessage") or "模型调用失败")
+            self.stop_reason = "error"
+            self.logs.append(f"model_error {self.model_error}")
+            return []
         if stop_reason == "toolUse":
             # 中间轮：只有工具调用，不发 final_answer（规范 §5.4）
             self.logs.append("assistant toolUse turn")
@@ -311,9 +322,43 @@ class EventTranslator:
             self.logs.append(f"skill script output ({self.skill_names[-1]}): {out[:300]}")
         return []
 
+    def _on_auto_retry_start(self, rec: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+        self.logs.append(
+            f"auto_retry_start {rec.get('attempt')}/{rec.get('maxAttempts')} "
+            f"error={rec.get('errorMessage')}"
+        )
+        return []
+
+    def _on_auto_retry_end(self, rec: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+        """重试耗尽：这才是模型侧失败的终局，发一次 run_error。"""
+        if rec.get("success") is False:
+            self.model_error = str(rec.get("finalError") or self.model_error or "模型调用失败")
+            self.stop_reason = "error"
+            return self._emit_model_error()
+        return []
+
     def _on_agent_settled(self, rec: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
         self.stop_reason = "aborted" if rec.get("aborted") else "stop"
+        if self.model_error and not rec.get("aborted"):
+            # 没有重试、或重试结束但没发过 run_error：在收尾这一帧补上
+            self.stop_reason = "error"
+            return self._emit_model_error()
         return []
+
+    def _emit_model_error(self) -> list[tuple[str, dict[str, Any]]]:
+        if self.error_emitted or not self.model_error:
+            return []
+        self.error_emitted = True
+        return [
+            (
+                "run_error",
+                {
+                    "code": map_error_code(self.model_error),
+                    "message": self.model_error,
+                    "retryable": True,
+                },
+            )
+        ]
 
     def _on_response(self, rec: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
         # 迟到/主动的 response 记录（例如 parse 错误）：转成 run_error
@@ -373,7 +418,18 @@ class EventTranslator:
 def map_error_code(raw: str) -> str:
     """把 Pi 的 error 文案映射成规范 §4 的错误码。"""
     low = raw.lower()
-    if "api key" in low or "no model" in low or "not logged in" in low or "401" in low:
+    if (
+        "api key" in low
+        or "no model" in low
+        or "not logged in" in low
+        or "401" in low
+        # 连不上 / 连错端点：这是模型不可用，不是协议错误（本次 bug 的典型表现）
+        or "connection" in low
+        or "econnrefused" in low
+        or "enotfound" in low
+        or "connect " in low
+        or "timeout" in low
+    ):
         return "MODEL_UNAVAILABLE"
     if "parse" in low or "json" in low:
         return "PI_PROTOCOL_ERROR"

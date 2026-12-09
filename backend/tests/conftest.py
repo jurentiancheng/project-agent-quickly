@@ -2,8 +2,12 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
+
+# 测试一律不受本机 backend/.env 影响（它是真实模型配置）：必须在 import app.* 之前生效
+os.environ.setdefault("PI_LOAD_DOTENV", "0")
 
 import pytest
 from fastapi.testclient import TestClient

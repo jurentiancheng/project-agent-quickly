@@ -40,9 +40,13 @@ if [[ -z "$BASE_URL" && -f "$LOG_DIR/endpoints.env" ]]; then
 fi
 
 if [[ -z "$BASE_URL" ]]; then
-  echo "→ 没检测到运行中的服务，自己拉起（bash scripts/dev.sh ${DEV_ARGS[*]:-}）"
+  echo "→ 没检测到运行中的服务，自己拉起（bash scripts/dev.sh --with-mock-model ${DEV_ARGS[*]:-}）"
+  # 先删掉可能残留的 endpoints.env：否则下面的等待循环会立刻读到"上一次跑完的旧端口"，
+  # 断言就打到一个已经关掉的服务上（实测踩到：Connection refused）。
+  rm -f "$LOG_DIR/endpoints.env"
+  # 显式 --with-mock-model：联调断言依赖假模型的确定性输出，且不该烧真实 token。
   # bash 3.2 下 set -u + 空数组直接展开会 unbound，用 +"..." 守卫
-  bash scripts/dev.sh ${DEV_ARGS[@]+"${DEV_ARGS[@]}"} >"$LOG_DIR/e2e_boot.log" 2>&1 &
+  bash scripts/dev.sh --with-mock-model ${DEV_ARGS[@]+"${DEV_ARGS[@]}"} >"$LOG_DIR/e2e_boot.log" 2>&1 &
   DEV_PID=$!
   cleanup() {
     [[ -n "$DEV_PID" ]] && kill "$DEV_PID" 2>/dev/null || true

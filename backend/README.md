@@ -92,7 +92,7 @@ PI_DRIVER=live PI_MODEL_BASE_URL=http://127.0.0.1:8899/v1 \
 ```bash
 cp backend/.env.example backend/.env
 # 编辑 backend/.env，把这 5 行换掉（其余保持默认）：
-#   PI_DRIVER=live                     # 别用 auto，避免真模型不可用时悄悄降级 mock
+#   PI_DRIVER=live                     # live 最直接；auto 也安全（有真实端点时不会悄悄降级 mock）
 #   PI_MODEL_PROVIDER=<提供商名，任意字符串，如 openai / deepseek / qwen>
 #   PI_MODEL_ID=<模型 id，如 gpt-4o-mini / deepseek-chat>
 #   PI_MODEL_NAME="<展示名>"
@@ -118,7 +118,8 @@ curl -s http://127.0.0.1:8000/api/health   # 看 driver/model，PI_API_KEY 只�
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `PI_DRIVER` | `auto` | `live` 必起真进程；`mock` 不起进程（前端联调）；`auto` 先试 live，失败降级 mock 并在 `/api/health` 标 `degraded` |
+| `PI_DRIVER` | `auto` | `live` 必起真进程；`mock` 不起进程（前端联调）；`auto` 先试 live，只有「没配真实端点」或 `PI_ALLOW_DEGRADE=1` 时才允许降级到内置 Mock 驱动 |
+| `PI_ALLOW_DEGRADE` | `0` | 显式允许降级到内置 Mock 驱动（那个驱动只回一句写死话术）。**默认关**：有真实端点时宁可报 `PI_UNAVAILABLE`，也不要"答非所问但看着成功" |
 | `PI_RUNTIME_DIR` | `<repo>/runtime` | 会话/技能/日志根目录 |
 | `PI_BIN` | `<repo>/node_modules/.bin/pi` | pi 可执行文件，找不到则退到 `PATH` |
 | `PI_MODEL_PROVIDER` / `PI_MODEL_ID` / `PI_MODEL_NAME` | `mock` / `mock-model` / `Mock Model` | 写入 `<agent-dir>/models.json` |
@@ -242,7 +243,8 @@ done           {"stopReason":"stop","messageCount":3}
    `pendingRestart` 在本轮 `done` 后重启）。
 5. **`prompt success:true` 只代表已接受**；一次 run 的结束只有一个信号：`agent_settled`。
 6. **无 key 时** `prompt` 立即 `success:false`（`No API key found ...`）且不发 `agent_start`
-   → 映射成 `MODEL_UNAVAILABLE`，`PI_DRIVER=auto` 会降级 mock。
+   → 映射成 `MODEL_UNAVAILABLE`。注意 `PI_DRIVER=auto` **不再**无条件降级 mock：
+   只有配置的是 mock 端点、或显式 `PI_ALLOW_DEGRADE=1` 才降级（否则报 `PI_UNAVAILABLE`）。
 7. **`${PI_API_KEY}` 插值读的是 pi 子进程 env**：后端 spawn 时显式注入 `PI_API_KEY`，
    手工跑 `probe_live.py` 时要自己 `export PI_API_KEY=...`，否则会看到假的 "No API key found"。
 8. **`.env` 不要直接 `source`**（`dev.sh` 已改成逐行解析）。三个实测翻车点：
@@ -252,7 +254,10 @@ done           {"stopReason":"stop","messageCount":3}
    排查口诀：脚本里变量一律写 `${VAR}`；打印中文时别让变量和全角标点直接相邻。
 9. **`dev.sh` 的「环境变量 > .env」原来不成立**：加载 `.env` 用了 `only_unset=0`，无条件 `export`
    会盖掉命令行传入的 `PI_DRIVER/PORT/PI_MODEL_BASE_URL`。改成 `only_unset=1`（已存在变量不覆盖）。
-   一键脚本 `scripts/dev.sh` 依赖这个语义把前端代理端口 / mock 模型端口传给后端。
+   配套注意：已有的 env 变量会**静默**压过 `.env` 的同名项，所以 `dev.sh` 现在会对
+   `PI_DRIVER/PI_MODEL_PROVIDER/PI_MODEL_ID/PI_MODEL_BASE_URL` 打一条 `⚠ ... 被外部环境变量覆盖` 告警，
+   并把 `.env` 路径通过 `PI_CONFIG_ENV_FILE` 传给后端，`/api/health` 的 `model.baseUrlSource`
+   才能区分 `dotenv` 与 `env`（排障第一现场）。
 10. **停用技能后仍发 `skill_invoked` 是假事件**（联调实测）：用户手输 `/skill:<name>` 时 Pi 不会展开，
     模型也拿不到 SKILL.md。`EventTranslator.initial_events()` 现在先校验 `skill_loaded()`，
     未加载只写诊断日志 `skill_command_ignored`；规范 §5.4 已同步。

@@ -74,6 +74,7 @@ class AgentSession:
 
         self.mode = "mock" if driver == "mock" else "live"
         self.degraded_from: str | None = None
+        self.degrade_reason: str | None = None
         self.status = "starting"
         self.busy = False
         self.restarts = 0
@@ -104,6 +105,8 @@ class AgentSession:
             "provider": self.settings.model_provider,
             "id": self.settings.model_id,
             "name": self.settings.model_name,
+            # 真实请求会打到这个端点（pi 只从 models.json 的 baseUrl 取），一并暴露便于对账
+            "baseUrl": self.settings.model_base_url,
         }
 
     @property
@@ -139,6 +142,7 @@ class AgentSession:
                 if self.degraded_from is None and self._allow_degrade:
                     self.mode = "mock"
                     self.degraded_from = "live"
+                    self.degrade_reason = str(exc)
                     self.status = "degraded"
                     self.skills = await self._query_skills()
                     self.mcp_servers = await self._query_mcp()
@@ -155,7 +159,17 @@ class AgentSession:
 
     @property
     def _allow_degrade(self) -> bool:
-        return self.settings.driver == "auto"
+        """pi 起不来时能否降级到内置 Mock 驱动。
+
+        只有两种情况允许：
+        1. 显式开了 `PI_ALLOW_DEGRADE=1`；
+        2. 驱动是 auto **且真实模型压根没配**（跑的是 mock 端点，降级不改变事实）。
+        真实 LLM 配置在场时一律不许降级 —— 否则用户会收到「答非所问但 status=ready」，
+        这正是本次 bug 最恶劣的表现。
+        """
+        if self.settings.allow_degrade:
+            return True
+        return self.settings.driver == "auto" and not self.settings.real_model_configured
 
     def _write_models_json(self) -> None:
         if not self.settings.model_base_url:
@@ -316,6 +330,7 @@ class AgentSession:
             data["pendingRestart"] = self.pending_restart
             data["pi"]["uptimeSec"] = int(time.monotonic() - self.started_at)
             data["degradedFrom"] = self.degraded_from
+            data["degradeReason"] = self.degrade_reason
             data["skills"] = [{"name": s["name"], "enabled": True} for s in self.skills]
         return data
 
@@ -520,6 +535,10 @@ def session_env_preview(settings: Settings) -> dict[str, str]:
         "PI_DRIVER": settings.driver,
         "PI_MODEL_PROVIDER": settings.model_provider,
         "PI_MODEL_ID": settings.model_id,
+        # endpoint 是排障最关键的一行：配了真实端点却打到 mock 就是这里对不上
+        "PI_MODEL_BASE_URL": settings.model_base_url or "(未配置)",
+        "PI_MODEL_BASE_URL_SOURCE": settings.model_base_url_source,
+        "PI_ALLOW_DEGRADE": "1" if settings.allow_degrade else "0",
         "PI_API_KEY": masked,
         "PI_RUNTIME_DIR": str(settings.runtime_dir),
         "PI_BIN": settings.pi_bin or "",
