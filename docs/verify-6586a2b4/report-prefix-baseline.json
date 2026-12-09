@@ -1,0 +1,195 @@
+{
+  "repo": "/private/tmp/agentsimple-prefix",
+  "expectedEndpoint": "https://api.babelark.ai/v1",
+  "startedAt": "2026-12-09T21:39:05+0800",
+  "checks": [
+    {
+      "check": "启动横幅声明跳过 mock 模型",
+      "ok": false,
+      "detail": "无此行"
+    },
+    {
+      "check": "本次没有启动 mock 模型进程",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "check": "health.driver = live",
+      "ok": true,
+      "detail": "live"
+    },
+    {
+      "check": "health.effectiveDriver = live",
+      "ok": false,
+      "detail": "None"
+    },
+    {
+      "check": "health.model.baseUrl = 真实端点",
+      "ok": false,
+      "detail": "None (source=None)"
+    },
+    {
+      "check": "端点是本机/mock = False",
+      "ok": false,
+      "detail": "None"
+    },
+    {
+      "check": "realModelConfigured = True",
+      "ok": false,
+      "detail": "None"
+    },
+    {
+      "check": "端点来源可追溯（env/dotenv）",
+      "ok": false,
+      "detail": "None"
+    },
+    {
+      "check": "backend.log 里生效端点 = 真实端点",
+      "ok": false,
+      "detail": "无此行"
+    },
+    {
+      "check": "backend.log 里没有把 mock 端口当端点",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "会话 driver = live（不是 mock 降级）",
+      "ok": true,
+      "detail": "live"
+    },
+    {
+      "check": "会话没有被标成 degraded 降级",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "check": "models.json baseUrl = 真实端点",
+      "ok": false,
+      "detail": "mock.baseUrl=http://127.0.0.1:8899/v1"
+    },
+    {
+      "check": "models.json 只存 ${VAR} 不落明文 key",
+      "ok": true,
+      "detail": "${PI_API_KEY}"
+    },
+    {
+      "check": "SSE 有 final_answer",
+      "ok": true,
+      "detail": "session_ready,run_started,text_delta,text_delta,text_delta,text_delta,text_delta,text_delta,text_delta,text_delta,text_delta,final_answer,done"
+    },
+    {
+      "check": "回答非空",
+      "ok": true,
+      "detail": "我已经收到你的问题，但没有可用工具返回数据，请检查技能与 MCP 配置。"
+    },
+    {
+      "check": "回答不是 mock 假话术",
+      "ok": true,
+      "detail": "我已经收到你的问题，但没有可用工具返回数据，请检查技能与 MCP 配置。"
+    },
+    {
+      "check": "usage 表明真实模型计费（output>0）",
+      "ok": false,
+      "detail": "{\"input\": 0, \"output\": 0, \"totalTokens\": 0}"
+    },
+    {
+      "check": "没有 run_error",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "check": "done.stopReason = stop",
+      "ok": true,
+      "detail": "stop"
+    },
+    {
+      "check": "mock 模型日志未被写入（mtime 不变）",
+      "ok": false,
+      "detail": "before=None after=1796823549766274857"
+    },
+    {
+      "check": "本次没有新增 mock 端口监听",
+      "ok": false,
+      "detail": "before=[] after=[8899]"
+    }
+  ],
+  "health": {
+    "status": "ok",
+    "driver": "live",
+    "pi": {
+      "installed": true,
+      "version": "1.8.0",
+      "path": "/private/tmp/agentsimple-prefix/node_modules/.bin/pi"
+    },
+    "model": {
+      "provider": "mock",
+      "id": "mock-model"
+    },
+    "sessions": {
+      "active": 0,
+      "busy": 0
+    },
+    "skills": {
+      "enabled": 2,
+      "disabled": 0
+    },
+    "mcp": {
+      "servers": 1,
+      "connected": 1
+    },
+    "env": {
+      "PI_DRIVER": "auto",
+      "PI_MODEL_PROVIDER": "mock",
+      "PI_MODEL_ID": "mock-model",
+      "PI_API_KEY": "mo***ey",
+      "PI_RUNTIME_DIR": "/private/tmp/agentsimple-prefix/runtime",
+      "PI_BIN": "/private/tmp/agentsimple-prefix/node_modules/.bin/pi",
+      "PI_TOOLS": "read,bash,mcp__*"
+    },
+    "mcpErrors": [],
+    "piNote": null
+  },
+  "session": {
+    "sessionId": "s_DC6148A26D",
+    "driver": "live",
+    "model": {
+      "provider": "mock",
+      "id": "mock-model",
+      "name": "Mock Model"
+    },
+    "status": "ready"
+  },
+  "modelsJson": {
+    "provider": "mock",
+    "baseUrl": "http://127.0.0.1:8899/v1"
+  },
+  "chat": {
+    "elapsedSec": 0.1,
+    "events": [
+      "session_ready",
+      "run_started",
+      "text_delta",
+      "text_delta",
+      "text_delta",
+      "text_delta",
+      "text_delta",
+      "text_delta",
+      "text_delta",
+      "text_delta",
+      "text_delta",
+      "final_answer",
+      "done"
+    ],
+    "finalText": "我已经收到你的问题，但没有可用工具返回数据，请检查技能与 MCP 配置。",
+    "usage": {
+      "input": 0,
+      "output": 0,
+      "totalTokens": 0
+    },
+    "stopReason": "stop",
+    "runError": null
+  },
+  "finishedAt": "2026-12-09T21:39:10+0800",
+  "passed": false
+}

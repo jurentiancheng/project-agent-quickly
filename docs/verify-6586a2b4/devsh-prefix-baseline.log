@@ -1,0 +1,20 @@
+→ mock 模型 启动中（pid 64072，日志 .dev-logs/mock_model.log）
+→ 后端 启动中（pid 64117，日志 .dev-logs/backend.log）
+
+✅ Demo 已就绪    后端驱动：live（model http://127.0.0.1:8899/v1）
+
+   后端      http://127.0.0.1:8000      (健康 /api/health，文档 /docs)
+   前端      未启动
+   日志      .dev-logs/{mock_model,backend,frontend}.log
+   链路流水  runtime/logs/<sessionId>.jsonl
+
+   自动化联调  bash scripts/e2e.sh
+   手工联调    打开前端 → /chat → 点「MCP + 技能全链路」→ 右侧应同时出现
+               「技能 weather-query」与「MCP mock-weather.get_weather」两张卡
+
+   按 Ctrl-C 结束全部进程
+Terminated: 15
+
+→ 停止 Demo ...
+scripts/dev.sh: line 61: 64072 Terminated: 15          "$@" > "$LOG_DIR/$log" 2>&1
+scripts/dev.sh: line 61: 64117 Terminated: 15          "$@" > "$LOG_DIR/$log" 2>&1

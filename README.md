@@ -16,7 +16,8 @@ agent-simple/
 ├── scripts/
 │   ├── dev.sh            # 一键启动：mock 模型 + 后端 + 前端（自动挑空闲端口，Ctrl-C 全退）
 │   ├── e2e.sh            # 自动化端到端联调（没起服务就自己拉起来）
-│   └── e2e_chain.py      # 27 条断言：事件顺序 / seq / 启停影响 / 技能真执行
+│   ├── e2e_chain.py      # 27 条断言：事件顺序 / seq / 启停影响 / 技能真执行
+│   └── verify_real_llm.py # 22 项验收：真实模型是否真的处理了问答、mock 是否 0 参与
 ├── backend/              # FastAPI：技能管理 / MCP 管理 / 会话 / SSE 问答
 ├── frontend/             # React 三页：/chat /skills /mcp
 ├── docs/e2e/             # 本轮联调验收证据（截图 + SSE 抓包 + 用例日志）
@@ -74,6 +75,16 @@ curl -s http://127.0.0.1:8000/api/health | python3 -m json.tool | grep -A7 '"mod
 ```
 
 需要强制用假模型（例如 CI 里要确定性输出）时显式加 `--with-mock-model`。
+
+### 验收「真实模型真的在处理问答」
+
+```bash
+python3 scripts/verify_real_llm.py          # 22 项：起 dev.sh（真配置）→ health / models.json / SSE / mock 痕迹
+```
+
+结论只看最后一行 `PASS ✅ 真实模型处理了本轮问答，mock 代码未参与`；
+每条检查的实测值落在 `.dev-logs/verify_real_llm.report.json`，失败时直接打印是哪一条。
+`--skip-chat` 只验路由不烧 token；`--repo <worktree>` 可对修复前基线做对照。
 
 ---
 

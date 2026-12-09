@@ -1,0 +1,19 @@
+→ 配置里已有真实模型端点，跳过 mock 模型：https://api.babelark.ai/v1
+→ 后端 启动中（pid 63230，日志 .dev-logs/backend.log）
+
+✅ Demo 已就绪    后端驱动：live（model https://api.babelark.ai/v1  ← dotenv）
+
+   后端      http://127.0.0.1:8000      (健康 /api/health，文档 /docs)
+   前端      未启动
+   日志      .dev-logs/{mock_model,backend,frontend}.log
+   链路流水  runtime/logs/<sessionId>.jsonl
+
+   自动化联调  bash scripts/e2e.sh
+   手工联调    打开前端 → /chat → 点「MCP + 技能全链路」→ 右侧应同时出现
+               「技能 weather-query」与「MCP mock-weather.get_weather」两张卡
+
+   按 Ctrl-C 结束全部进程
+Terminated: 15
+
+→ 停止 Demo ...
+scripts/dev.sh: line 73: 63230 Terminated: 15          "$@" > "$LOG_DIR/$log" 2>&1

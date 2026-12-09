@@ -1,0 +1,198 @@
+{
+  "repo": "/Users/liuxuan/Documents/projects/agent-simple",
+  "expectedEndpoint": "https://api.babelark.ai/v1",
+  "startedAt": "2026-12-09T21:38:29+0800",
+  "checks": [
+    {
+      "check": "启动横幅声明跳过 mock 模型",
+      "ok": true,
+      "detail": "→ 配置里已有真实模型端点，跳过 mock 模型：https://api.babelark.ai/v1"
+    },
+    {
+      "check": "本次没有启动 mock 模型进程",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "health.driver = live",
+      "ok": true,
+      "detail": "live"
+    },
+    {
+      "check": "health.effectiveDriver = live",
+      "ok": true,
+      "detail": "live"
+    },
+    {
+      "check": "health.model.baseUrl = 真实端点",
+      "ok": true,
+      "detail": "https://api.babelark.ai/v1 (source=dotenv)"
+    },
+    {
+      "check": "端点是本机/mock = False",
+      "ok": true,
+      "detail": "False"
+    },
+    {
+      "check": "realModelConfigured = True",
+      "ok": true,
+      "detail": "True"
+    },
+    {
+      "check": "端点来源可追溯（env/dotenv）",
+      "ok": true,
+      "detail": "dotenv"
+    },
+    {
+      "check": "backend.log 里生效端点 = 真实端点",
+      "ok": true,
+      "detail": "模型端点 PI_MODEL_BASE_URL=https://api.babelark.ai/v1"
+    },
+    {
+      "check": "backend.log 里没有把 mock 端口当端点",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "会话 driver = live（不是 mock 降级）",
+      "ok": true,
+      "detail": "live"
+    },
+    {
+      "check": "会话没有被标成 degraded 降级",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "check": "models.json baseUrl = 真实端点",
+      "ok": true,
+      "detail": "babelark.baseUrl=https://api.babelark.ai/v1"
+    },
+    {
+      "check": "models.json 只存 ${VAR} 不落明文 key",
+      "ok": true,
+      "detail": "${PI_API_KEY}"
+    },
+    {
+      "check": "SSE 有 final_answer",
+      "ok": true,
+      "detail": "session_ready,run_started,text_delta,final_answer,done"
+    },
+    {
+      "check": "回答非空",
+      "ok": true,
+      "detail": "收到"
+    },
+    {
+      "check": "回答不是 mock 假话术",
+      "ok": true,
+      "detail": "收到"
+    },
+    {
+      "check": "usage 表明真实模型计费（output>0）",
+      "ok": true,
+      "detail": "{\"input\": 1429, \"output\": 2, \"totalTokens\": 1431}"
+    },
+    {
+      "check": "没有 run_error",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "check": "done.stopReason = stop",
+      "ok": true,
+      "detail": "stop"
+    },
+    {
+      "check": "mock 模型日志未被写入（mtime 不变）",
+      "ok": true,
+      "detail": "before=1796823092933707256 after=1796823092933707256"
+    },
+    {
+      "check": "本次没有新增 mock 端口监听",
+      "ok": true,
+      "detail": "before=[] after=[]"
+    }
+  ],
+  "health": {
+    "status": "ok",
+    "driver": "live",
+    "effectiveDriver": "live",
+    "pi": {
+      "installed": true,
+      "version": "1.8.0",
+      "path": "/Users/liuxuan/Documents/projects/agent-simple/node_modules/.bin/pi"
+    },
+    "model": {
+      "provider": "babelark",
+      "id": "deepseek-v4-1-flash-261017",
+      "name": "deepseek-v4-1-flash-261017",
+      "baseUrl": "https://api.babelark.ai/v1",
+      "baseUrlSource": "dotenv",
+      "mockEndpoint": false,
+      "realModelConfigured": true,
+      "allowDegrade": false
+    },
+    "sessions": {
+      "active": 0,
+      "busy": 0
+    },
+    "skills": {
+      "enabled": 2,
+      "disabled": 0
+    },
+    "mcp": {
+      "servers": 1,
+      "connected": 1
+    },
+    "env": {
+      "PI_DRIVER": "live",
+      "PI_MODEL_PROVIDER": "babelark",
+      "PI_MODEL_ID": "deepseek-v4-1-flash-261017",
+      "PI_MODEL_BASE_URL": "https://api.babelark.ai/v1",
+      "PI_MODEL_BASE_URL_SOURCE": "dotenv",
+      "PI_ALLOW_DEGRADE": "0",
+      "PI_API_KEY": "sk***eh",
+      "PI_RUNTIME_DIR": "/Users/liuxuan/Documents/projects/agent-simple/runtime",
+      "PI_BIN": "/Users/liuxuan/Documents/projects/agent-simple/node_modules/.bin/pi",
+      "PI_TOOLS": "read,bash,mcp__*"
+    },
+    "mcpErrors": [],
+    "piNote": null
+  },
+  "session": {
+    "sessionId": "s_93B42F0D92",
+    "driver": "live",
+    "model": {
+      "provider": "babelark",
+      "id": "deepseek-v4-1-flash-261017",
+      "name": "deepseek-v4-1-flash-261017",
+      "baseUrl": "https://api.babelark.ai/v1"
+    },
+    "status": "ready"
+  },
+  "modelsJson": {
+    "provider": "babelark",
+    "baseUrl": "https://api.babelark.ai/v1"
+  },
+  "chat": {
+    "elapsedSec": 3.2,
+    "events": [
+      "session_ready",
+      "run_started",
+      "text_delta",
+      "final_answer",
+      "done"
+    ],
+    "finalText": "收到",
+    "usage": {
+      "input": 1429,
+      "output": 2,
+      "totalTokens": 1431
+    },
+    "stopReason": "stop",
+    "runError": null
+  },
+  "finishedAt": "2026-12-09T21:38:36+0800",
+  "passed": true
+}
