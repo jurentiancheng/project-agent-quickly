@@ -163,9 +163,11 @@ class Settings:
     # 有真实 LLM 配置时静默降级 = 用户看到"答非所问但 status=ready"，绝不接受）
     allow_degrade: bool = False
 
-    # 工具白名单：技能要跑脚本必须有 bash；read 用于读 SKILL.md。
-    # 注意（实测）：一旦给了 --tools，MCP 工具也会被白名单卡掉，必须显式带 mcp__*
-    tools: str = "read,bash,mcp__*"
+    # 工具白名单（--tools 是整体替换语义）：本项目只做问答 + MCP 调用，
+    # 因此只声明 MCP 工具，不下发 read/bash/edit/write 等任何内置工具。
+    # 实测：mcp__* → 请求里 tools 只有 mcp__<server>__<tool>，模型无本地执行能力。
+    # 注意：写成 read,bash,mcp__* 就会把本地读写执行能力交回模型。
+    tools: str = "mcp__*"
 
     run_timeout_sec: int = 180
     idle_timeout_sec: int = 900
@@ -269,7 +271,7 @@ class Settings:
             api_key_value=_env("PI_API_KEY", "mock-key"),
             model_base_url_source=_env_source("PI_MODEL_BASE_URL"),
             allow_degrade=_env_bool("PI_ALLOW_DEGRADE", False),
-            tools=_env("PI_TOOLS", "read,bash,mcp__*"),
+            tools=_env("PI_TOOLS", "mcp__*"),
             run_timeout_sec=_env_int("PI_TIMEOUT_SEC", 180),
             idle_timeout_sec=_env_int("PI_IDLE_TIMEOUT_SEC", 900),
             mcp_probe_timeout_sec=_env_int("PI_MCP_PROBE_TIMEOUT_SEC", 60),

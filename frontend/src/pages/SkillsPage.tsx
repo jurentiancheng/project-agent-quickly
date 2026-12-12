@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import * as api from '../api';
 import { Badge, Code, Empty, Field, Modal, Notice, Spinner, Toggle } from '../components/ui';
+import { PlusIcon, RefreshIcon, TrashIcon } from '../components/icons';
 import { errorHint, pretty } from '../format';
 import type { SkillFile, SkillItem } from '../types';
 
@@ -143,10 +144,10 @@ export default function SkillsPage() {
           <Badge tone="ok">{enabledCount} 启用</Badge>
           <Badge tone="neutral">{items.length - enabledCount} 停用</Badge>
           <button type="button" className="btn btn-ghost" onClick={() => void load()} disabled={loading}>
-            刷新
+            <RefreshIcon /> 刷新
           </button>
           <button type="button" className="btn btn-primary" onClick={() => setModalOpen(true)}>
-            注册技能
+            <PlusIcon /> 注册技能
           </button>
         </div>
       </header>
@@ -163,94 +164,67 @@ export default function SkillsPage() {
         </Notice>
       ) : null}
 
-      <section className="table-card">
-        <table className="table">
-          <thead>
-            <tr>
-              <th style={{ width: '22%' }}>名称</th>
-              <th>用途（description）</th>
-              <th style={{ width: 130 }}>状态</th>
-              <th style={{ width: 110 }}>来源</th>
-              <th style={{ width: 90 }}>文件</th>
-              <th style={{ width: 90 }}>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={6}>
-                  <Spinner label="加载技能列表" />
-                </td>
-              </tr>
-            ) : null}
-            {!loading && items.length === 0 ? (
-              <tr>
-                <td colSpan={6}>
-                  <Empty>还没有技能。点右上角「注册技能」新建一个。</Empty>
-                </td>
-              </tr>
-            ) : null}
-            {items.map((item) => (
-              <tr key={item.name} className={item.enabled ? '' : 'row-disabled'}>
-                <td>
-                  <span className="mono strong">{item.name}</span>
-                </td>
-                <td>
-                  <div className="clamp-2" title={item.description}>
-                    {item.description}
-                  </div>
-                </td>
-                <td>
-                  <Toggle
-                    checked={item.enabled}
-                    disabled={busyName === item.name}
-                    label={`切换 ${item.name} 启停`}
-                    onChange={(next) => void toggle(item, next)}
-                  />
-                </td>
-                <td>
-                  <Badge tone={item.source === 'builtin' ? 'info' : 'neutral'}>
-                    {item.source ?? 'registered'}
-                  </Badge>
-                </td>
-                <td>
-                  <button
-                    type="button"
-                    className="btn btn-link"
-                    onClick={() => setExpanded(expanded === item.name ? null : item.name)}
-                  >
-                    {item.files?.length ?? 0} 个
-                  </button>
-                </td>
-                <td>
-                  <button
-                    type="button"
-                    className="btn btn-link danger"
-                    disabled={busyName === item.name}
-                    onClick={() => void remove(item)}
-                  >
-                    删除
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-
-        {expanded ? (
-          <div className="files-panel">
-            <div className="files-title">
-              技能 <Code>{expanded}</Code> 的文件
-            </div>
-            <ul className="file-list">
-              {(items.find((i) => i.name === expanded)?.files ?? []).map((f) => (
-                <li key={f} className="mono">
-                  {f}
-                </li>
-              ))}
-            </ul>
-          </div>
+      <section className="item-list">
+        {loading ? <Spinner label="加载技能列表" /> : null}
+        {!loading && items.length === 0 ? (
+          <Empty>还没有技能。点右上角「注册技能」新建一个。</Empty>
         ) : null}
+
+        {items.map((item) => (
+          <article key={item.name} className={`item-card ${item.enabled ? '' : 'is-off'}`}>
+            <div className="item-head">
+              <span className="item-name mono">{item.name}</span>
+              <Badge tone={item.source === 'builtin' ? 'info' : 'neutral'}>
+                {item.source ?? 'registered'}
+              </Badge>
+              <span className="spacer" />
+              <Toggle
+                checked={item.enabled}
+                disabled={busyName === item.name}
+                label={`切换 ${item.name} 启停`}
+                onChange={(next) => void toggle(item, next)}
+              />
+            </div>
+
+            <p className="item-desc" title={item.description}>
+              {item.description}
+            </p>
+
+            <div className="item-foot">
+              <button
+                type="button"
+                className="btn btn-link"
+                onClick={() => setExpanded(expanded === item.name ? null : item.name)}
+              >
+                {expanded === item.name ? '收起' : `${item.files?.length ?? 0} 个文件`}
+              </button>
+              <button
+                type="button"
+                className="btn btn-link danger"
+                disabled={busyName === item.name}
+                onClick={() => void remove(item)}
+              >
+                <TrashIcon /> 删除
+              </button>
+            </div>
+
+            {expanded === item.name ? (
+              <div className="item-extra">
+                {(items.find((i) => i.name === expanded)?.files ?? []).length ? (
+                  <ul className="file-list">
+                    {(items.find((i) => i.name === expanded)?.files ?? []).map((f) => (
+                      <li key={f} className="mono">
+                        {f}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <div className="muted small">这个技能没有附带文件。</div>
+                )}
+              </div>
+            ) : null}
+          </article>
+        ))}
       </section>
 
       <Modal
