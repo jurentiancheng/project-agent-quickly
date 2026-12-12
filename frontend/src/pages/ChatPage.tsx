@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from '../api';
 import { Badge, Code, Empty, Notice, Spinner } from '../components/ui';
+import { Markdown } from '../components/Markdown';
+import { RefreshIcon, SendIcon, StopIcon, TrashIcon } from '../components/icons';
 import { errorHint, pretty, stopReasonText, timeStr, truncate } from '../format';
 import type { ChatEvent, SessionInfo, TraceEntry } from '../types';
 
@@ -335,28 +337,43 @@ export default function ChatPage() {
         </div>
         <div className="row gap">
           <button type="button" className="btn btn-ghost" onClick={() => void openSession()} disabled={sessionLoading || streaming}>
-            {sessionLoading ? <Spinner label="建会话" /> : '重建会话'}
+            {sessionLoading ? <Spinner label="建会话" /> : <><RefreshIcon /> 重建会话</>}
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => void resetConversation()} disabled={!session || streaming}>
-            清空对话
+            <TrashIcon /> 清空对话
           </button>
         </div>
       </header>
 
       <section className="session-bar">
-        <span className="label">会话</span>
-        <Code>{session?.sessionId ?? (sessionLoading ? '创建中…' : '未创建')}</Code>
-        <Badge tone={session?.status === 'busy' ? 'warn' : session ? 'ok' : 'neutral'}>
-          {session?.status ?? 'closed'}
-        </Badge>
-        <span className="muted">
-          模型 {session?.model ? `${session.model.provider}/${session.model.id}` : '—'}
-        </span>
-        <span className="muted">技能 {skillsCount}</span>
-        <span className="muted">MCP 在线 {mcpOnline}</span>
+        <div className="stat">
+          <span className="stat-label">会话</span>
+          <Code>{session?.sessionId ?? (sessionLoading ? '创建中…' : '未创建')}</Code>
+        </div>
+        <div className="stat">
+          <span className="stat-label">状态</span>
+          <Badge tone={session?.status === 'busy' ? 'warn' : session ? 'ok' : 'neutral'}>
+            {session?.status ?? 'closed'}
+          </Badge>
+        </div>
+        <div className="stat">
+          <span className="stat-label">模型</span>
+          <span className="mono small">{session?.model ? `${session.model.provider}/${session.model.id}` : '—'}</span>
+        </div>
+        <div className="stat">
+          <span className="stat-label">技能</span>
+          <span className="mono small">{skillsCount}</span>
+        </div>
+        <div className="stat">
+          <span className="stat-label">MCP</span>
+          <span className="mono small">{mcpOnline} 在线</span>
+        </div>
         {session?.pendingRestart ? <Badge tone="warn">配置待重启生效</Badge> : null}
         {lastRun?.stopReason ? (
-          <span className="muted">上一轮：{stopReasonText(lastRun.stopReason)}</span>
+          <div className="stat">
+            <span className="stat-label">上一轮</span>
+            <span className="small">{stopReasonText(lastRun.stopReason)}</span>
+          </div>
         ) : null}
       </section>
 
@@ -382,17 +399,19 @@ export default function ChatPage() {
           <div className="messages" ref={messageListRef}>
             {messages.length === 0 && !thinking ? (
               <Empty>
-                <div>还没有对话。点下面的示例问题开始，或直接输入。</div>
-                <div className="row gap wrap center">
+                <div className="empty-title">开始一轮对话</div>
+                <div>选一个示例直接跑通链路，或在下方向输入框提问。</div>
+                <div className="suggest-grid">
                   {SUGGESTIONS.map((s) => (
                     <button
                       key={s.label}
                       type="button"
-                      className="btn btn-chip"
+                      className="suggest"
                       onClick={() => void send(s.text)}
                       disabled={streaming}
                     >
-                      {s.label}
+                      <span className="suggest-label">{s.label}</span>
+                      <span className="suggest-text mono">{s.text}</span>
                     </button>
                   ))}
                 </div>
@@ -401,6 +420,7 @@ export default function ChatPage() {
 
             {messages.map((m) => (
               <div key={m.id} className={`bubble-row ${m.role}`}>
+                {m.role === 'assistant' ? <span className="avatar">π</span> : null}
                 <div className="bubble">
                   <div className="bubble-meta">
                     <span className="who">{m.role === 'user' ? '我' : 'Pi'}</span>
@@ -408,9 +428,17 @@ export default function ChatPage() {
                     {m.streaming ? <Badge tone="info">输出中</Badge> : null}
                   </div>
                   <div className="bubble-text">
-                    {m.text || (m.streaming ? <span className="cursor">▍</span> : '')}
+                    {m.role === 'assistant' ? (
+                      <>
+                        {m.text ? <Markdown text={m.text} /> : null}
+                        {m.streaming ? <span className="cursor">▍</span> : null}
+                      </>
+                    ) : (
+                      m.text
+                    )}
                   </div>
                 </div>
+                {m.role === 'user' ? <span className="avatar me">我</span> : null}
               </div>
             ))}
 
@@ -423,6 +451,7 @@ export default function ChatPage() {
           </div>
 
           <div className="composer">
+            <div className="composer-box">
             <textarea
               className="composer-input"
               placeholder="输入问题，Enter 发送 / Shift+Enter 换行"
@@ -440,18 +469,20 @@ export default function ChatPage() {
               disabled={streaming}
             />
             <div className="composer-actions">
-              <span className="muted small">
-                {session ? `requestId 每次重试都换新；当前 ${streaming ? '流式接收中' : '空闲'}` : '等待会话创建'}
-              </span>
+              <span className="composer-hint">Enter 发送 · Shift+Enter 换行</span>
               {streaming ? (
                 <button type="button" className="btn btn-danger" onClick={stop}>
-                  停止
+                  <StopIcon /> 停止
                 </button>
               ) : (
                 <button type="button" className="btn btn-primary" onClick={() => void send()} disabled={!input.trim()}>
-                  发送
+                  <SendIcon /> 发送
                 </button>
               )}
+            </div>
+            </div>
+            <div className="composer-foot muted small">
+              {session ? `requestId 每次重试都换新；当前 ${streaming ? '流式接收中' : '空闲'}` : '等待会话创建'}
             </div>
           </div>
         </section>

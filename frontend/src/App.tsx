@@ -2,10 +2,17 @@ import { useCallback, useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import * as api from './api';
 import { Badge } from './components/ui';
+import { ChatIcon, LogoMark, PlugIcon, SkillIcon } from './components/icons';
 import ChatPage from './pages/ChatPage';
 import SkillsPage from './pages/SkillsPage';
 import McpPage from './pages/McpPage';
 import type { Health } from './types';
+
+const NAV = [
+  { to: '/chat', label: '对话', icon: <ChatIcon /> },
+  { to: '/skills', label: '技能管理', icon: <SkillIcon /> },
+  { to: '/mcp', label: 'MCP 管理', icon: <PlugIcon /> },
+];
 
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
@@ -31,7 +38,7 @@ export default function App() {
   const statusText = healthError
     ? '后端未连通'
     : health?.status === 'ok'
-      ? '正常'
+      ? '运行正常'
       : health?.status === 'degraded'
         ? '降级（mock）'
         : '未知';
@@ -40,49 +47,74 @@ export default function App() {
     <div className="app">
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-dot" />
-          <div>
+          <span className="brand-logo">
+            <LogoMark />
+          </span>
+          <div className="brand-text">
             <div className="brand-title">Pi 智能体基座</div>
             <div className="brand-sub">Demo 控制台</div>
           </div>
         </div>
 
-        <nav className="nav">
-          <NavLink to="/chat" className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}>
-            <span className="nav-ico">💬</span> 对话
-          </NavLink>
-          <NavLink to="/skills" className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}>
-            <span className="nav-ico">🧩</span> 技能管理
-          </NavLink>
-          <NavLink to="/mcp" className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}>
-            <span className="nav-ico">🔌</span> MCP 管理
-          </NavLink>
-        </nav>
+        <div className="nav-group">
+          <div className="nav-group-title">工作区</div>
+          <nav className="nav">
+            {NAV.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
+              >
+                <span className="nav-ico">{item.icon}</span>
+                <span>{item.label}</span>
+              </NavLink>
+            ))}
+          </nav>
+        </div>
 
-        <div className="sidebar-foot">
-          <div className="health-row">
+        <div className="status-card">
+          <div className="status-card-head">
+            <span className="status-card-title">运行状态</span>
             <Badge tone={statusTone}>{statusText}</Badge>
-            <span className="muted">
-              {health?.model ? `${health.model.provider}/${health.model.id}` : ''}
+          </div>
+          <dl className="status-list">
+            <div className="status-row">
+              <dt>模型</dt>
+              <dd className="ellipsis" title={health?.model ? `${health.model.provider}/${health.model.id}` : ''}>
+                {health?.model ? `${health.model.provider}/${health.model.id}` : '—'}
+              </dd>
+            </div>
+            <div className="status-row">
+              <dt>Pi</dt>
+              <dd>{health?.pi?.version ?? '—'}</dd>
+            </div>
+            <div className="status-row">
+              <dt>会话</dt>
+              <dd>{health?.sessions?.active ?? 0} 个</dd>
+            </div>
+            <div className="status-row">
+              <dt>技能</dt>
+              <dd>
+                {health?.skills?.enabled ?? 0} 启用 · {health?.skills?.disabled ?? 0} 停用
+              </dd>
+            </div>
+            <div className="status-row">
+              <dt>MCP</dt>
+              <dd>
+                {health?.mcp?.connected ?? 0} / {health?.mcp?.servers ?? 0} 在线
+              </dd>
+            </div>
+          </dl>
+          <div className="status-foot">
+            <span className="mono small ellipsis" title={api.API_PREFIX}>
+              {api.API_PREFIX}
             </span>
+            {healthError ? (
+              <button type="button" className="btn btn-ghost tiny" onClick={() => void loadHealth()}>
+                重试
+              </button>
+            ) : null}
           </div>
-          <div className="muted small">
-            Pi {health?.pi?.version ?? '—'} · 会话 {health?.sessions?.active ?? 0} 个
-          </div>
-          <div className="muted small">
-            技能 {health?.skills?.enabled ?? 0} 启用 / {health?.skills?.disabled ?? 0} 停用
-          </div>
-          <div className="muted small">
-            MCP {health?.mcp?.connected ?? 0}／{health?.mcp?.servers ?? 0} 在线
-          </div>
-          <div className="muted small ellipsis" title={api.API_PREFIX}>
-            后端 {api.API_PREFIX}
-          </div>
-          {healthError ? (
-            <button type="button" className="btn btn-ghost tiny" onClick={() => void loadHealth()}>
-              重试
-            </button>
-          ) : null}
         </div>
       </aside>
 

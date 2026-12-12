@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import * as api from '../api';
 import { Badge, Code, Empty, Field, Modal, Notice, Spinner, Toggle } from '../components/ui';
+import { LinkIcon, PlusIcon, RefreshIcon, TrashIcon } from '../components/icons';
 import { errorHint, pretty } from '../format';
 import type { McpServerItem, McpState } from '../types';
 
@@ -211,10 +212,10 @@ export default function McpPage() {
           <Badge tone="ok">{connected} 在线</Badge>
           <Badge tone="neutral">{items.length} 个</Badge>
           <button type="button" className="btn btn-ghost" onClick={() => void load()} disabled={loading}>
-            刷新
+            <RefreshIcon /> 刷新
           </button>
           <button type="button" className="btn btn-primary" onClick={() => setModalOpen(true)}>
-            注册 Server
+            <PlusIcon /> 注册 Server
           </button>
         </div>
       </header>
@@ -241,121 +242,102 @@ export default function McpPage() {
         </Notice>
       ) : null}
 
-      <section className="table-card">
-        <table className="table">
-          <thead>
-            <tr>
-              <th style={{ width: '18%' }}>名称</th>
-              <th>传输</th>
-              <th style={{ width: 130 }}>状态</th>
-              <th style={{ width: 100 }}>工具</th>
-              <th style={{ width: 100 }}>Exposure</th>
-              <th style={{ width: 130 }}>启停</th>
-              <th style={{ width: 150 }}>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={7}>
-                  <Spinner label="加载 MCP 列表" />
-                </td>
-              </tr>
-            ) : null}
-            {!loading && items.length === 0 ? (
-              <tr>
-                <td colSpan={7}>
-                  <Empty>
-                    还没有 MCP Server。点右上角「注册 Server」添加（stdio：command + args；http：url）。
-                  </Empty>
-                </td>
-              </tr>
-            ) : null}
-            {items.map((item) => (
-              <tr key={item.name} className={item.state === 'disabled' ? 'row-disabled' : ''}>
-                <td>
-                  <div className="mono strong">{item.name}</div>
-                  {item.description ? <div className="muted small clamp-1">{item.description}</div> : null}
-                </td>
-                <td>
-                  <div className="mono small clamp-1" title={item.url ?? item.command}>
-                    {item.url ?? item.command ?? item.transport ?? '—'}
-                  </div>
-                  {item.args?.length ? (
-                    <div className="muted small mono clamp-1">{item.args.join(' ')}</div>
-                  ) : null}
-                </td>
-                <td>
-                  <Badge tone={stateTone(item.state)}>{stateText(item.state)}</Badge>
-                  {item.error ? (
-                    <div className="err-text small" title={item.error}>
-                      {item.error.slice(0, 80)}
-                    </div>
-                  ) : null}
-                </td>
-                <td>
+      <section className="item-list">
+        {loading ? <Spinner label="加载 MCP 列表" /> : null}
+        {!loading && items.length === 0 ? (
+          <Empty>
+            还没有 MCP Server。点右上角「注册 Server」添加（stdio：command + args；http：url）。
+          </Empty>
+        ) : null}
+
+        {items.map((item) => (
+          <article key={item.name} className={`item-card ${item.state === 'disabled' ? 'is-off' : ''}`}>
+            <div className="item-head">
+              <span className="item-name mono">{item.name}</span>
+              <Badge tone={stateTone(item.state)}>{stateText(item.state)}</Badge>
+              <Badge tone={item.exposure === 'direct' ? 'ok' : 'warn'}>{item.exposure ?? '—'}</Badge>
+              <span className="spacer" />
+              <Toggle
+                checked={item.enabled}
+                disabled={busyName === item.name}
+                label={`切换 ${item.name} 启停`}
+                onChange={(next) => void toggle(item, next)}
+              />
+            </div>
+
+            {item.description ? <p className="item-desc">{item.description}</p> : null}
+
+            <dl className="item-meta">
+              <div className="meta-row">
+                <dt>传输</dt>
+                <dd className="mono" title={item.url ?? item.command}>
+                  {item.transport ?? '—'}
+                  {item.url ?? item.command ? ` · ${item.url ?? item.command}` : ''}
+                  {item.args?.length ? ` ${item.args.join(' ')}` : ''}
+                </dd>
+              </div>
+              <div className="meta-row">
+                <dt>工具</dt>
+                <dd>
                   <button
                     type="button"
                     className="btn btn-link"
                     onClick={() => setExpanded(expanded === item.name ? null : item.name)}
                   >
-                    {item.tools?.length ?? 0} 个
+                    {expanded === item.name ? '收起工具' : `${item.tools?.length ?? 0} 个工具`}
                   </button>
-                </td>
-                <td>
-                  <Badge tone={item.exposure === 'direct' ? 'ok' : 'warn'}>{item.exposure ?? '—'}</Badge>
-                </td>
-                <td>
-                  <Toggle
-                    checked={item.enabled}
-                    disabled={busyName === item.name}
-                    label={`切换 ${item.name} 启停`}
-                    onChange={(next) => void toggle(item, next)}
-                  />
-                </td>
-                <td>
-                  <div className="row gap">
-                    <button
-                      type="button"
-                      className="btn btn-link"
-                      disabled={busyName === item.name}
-                      onClick={() => void reconnect(item)}
-                    >
-                      重连
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-link danger"
-                      disabled={busyName === item.name}
-                      onClick={() => void remove(item)}
-                    >
-                      删除
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                </dd>
+              </div>
+              {item.error ? (
+                <div className="meta-row">
+                  <dt>错误</dt>
+                  <dd className="err-text small" title={item.error}>
+                    {item.error.slice(0, 120)}
+                  </dd>
+                </div>
+              ) : null}
+            </dl>
 
-        {expanded ? (
-          <div className="files-panel">
-            <div className="files-title">
-              Server <Code>{expanded}</Code> 的工具（fullName = mcp__&lt;server&gt;__&lt;tool&gt;）
+            <div className="item-foot">
+              <button
+                type="button"
+                className="btn btn-link"
+                disabled={busyName === item.name}
+                onClick={() => void reconnect(item)}
+              >
+                <LinkIcon /> 重连
+              </button>
+              <button
+                type="button"
+                className="btn btn-link danger"
+                disabled={busyName === item.name}
+                onClick={() => void remove(item)}
+              >
+                <TrashIcon /> 删除
+              </button>
             </div>
-            <ul className="file-list">
-              {(items.find((i) => i.name === expanded)?.tools ?? []).map((t) => {
-                const tool = typeof t === 'string' ? { name: t, fullName: undefined } : t;
-                return (
-                  <li key={tool.name} className="mono">
-                    {tool.name}
-                    {tool.fullName ? <span className="muted"> · {tool.fullName}</span> : null}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ) : null}
+
+            {expanded === item.name ? (
+              <div className="item-extra">
+                {(items.find((i) => i.name === expanded)?.tools ?? []).length ? (
+                  <ul className="file-list">
+                    {(items.find((i) => i.name === expanded)?.tools ?? []).map((t) => {
+                      const tool = typeof t === 'string' ? { name: t, fullName: undefined } : t;
+                      return (
+                        <li key={tool.name} className="mono">
+                          {tool.name}
+                          {tool.fullName ? <span className="muted"> · {tool.fullName}</span> : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <div className="muted small">这个 Server 没有暴露工具。</div>
+                )}
+              </div>
+            ) : null}
+          </article>
+        ))}
       </section>
 
       <Modal
