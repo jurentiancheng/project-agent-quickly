@@ -21,3 +21,6 @@ node_modules/
 # 一键启动脚本的日志（scripts/dev.sh 写入）
 .dev-logs/
 .dev-logs.*/
+
+# macOS
+.DS_Store
