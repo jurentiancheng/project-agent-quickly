@@ -29,9 +29,9 @@ curl -sS -X POST "$API/api/sessions" -H 'Content-Type: application/json' \
 SID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sessionId"])' "$OUT/session.json")"
 echo "  sessionId=$SID"
 
-hr "5. SSE 问答 POST /api/chat（/skill:weather-query 触发技能 + MCP 调用）"
+hr "5. SSE 问答 POST /api/chat（/skill:calculator 触发技能 + 已配置 MCP 调用）"
 curl -sS -N -X POST "$API/api/chat" -H 'Content-Type: application/json' \
-  -d "{\"sessionId\":\"$SID\",\"message\":\"/skill:weather-query 北京天气怎么样？\",\"requestId\":\"r_smoke\"}" \
+  -d "{\"sessionId\":\"$SID\",\"message\":\"/skill:calculator 帮我算一下 3*7+1，并查询管廊沉降控制值\",\"requestId\":\"r_smoke\"}" \
   | tee "$OUT/sse.txt"
 
 hr "6. 事件序列校验 scripts/check_sse.py"
@@ -49,34 +49,8 @@ python3 "$HERE/show.py" enabled "$OUT/skills_after.json"
 curl -sS -X PATCH "$API/api/skills/calculator" -H 'Content-Type: application/json' -d '{"enabled":true}' >/dev/null
 echo "  已恢复 calculator"
 
-hr "9. MCP 注册 → 连接 → 停用 → 启用 → 删除（POST/PATCH/DELETE /api/mcp/servers）"
-BACKEND="$(cd "$HERE/.." && pwd)"
-MCP_NAME="mock-weather-2"
-curl -sS -X POST "$API/api/mcp/servers" -H 'Content-Type: application/json' \
-  -d "{\"name\":\"$MCP_NAME\",\"command\":\"python3\",\"args\":[\"$BACKEND/mcp_servers/mock_weather_mcp.py\"],\"description\":\"CRUD 验证用第二个 MCP Server\"}" \
-  | tee "$OUT/mcp_create.json" >/dev/null
-python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("  注册:", d["item"]["name"], "state =", d["item"]["state"], "applied =", d["appliedToSessions"])' "$OUT/mcp_create.json"
-
-echo "  等待异步连接（最多 20s）..."
-for _ in $(seq 1 20); do
-  curl -sS "$API/api/mcp/servers" > "$OUT/mcp_after.json"
-  STATE="$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print(next((i["state"] for i in d["items"] if i["name"]==sys.argv[2]),"missing"))' "$OUT/mcp_after.json" "$MCP_NAME")"
-  if [[ "$STATE" == "connected" ]]; then break; fi
-  sleep 1
-done
-echo "  连接后 state = $STATE"
-python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));i=next((x for x in d["items"] if x["name"]==sys.argv[2]),None);print("  tools =", [t["fullName"] for t in (i or {}).get("tools") or []])' "$OUT/mcp_after.json" "$MCP_NAME"
-
-curl -sS -X PATCH "$API/api/mcp/servers/$MCP_NAME" -H 'Content-Type: application/json' -d '{"enabled":false}' >/dev/null
-curl -sS "$API/api/mcp/servers" > "$OUT/mcp_disabled.json"
-python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print("  停用后 state =", next((i["state"] for i in d["items"] if i["name"]==sys.argv[2]),"missing"))' "$OUT/mcp_disabled.json" "$MCP_NAME"
-
-curl -sS -X PATCH "$API/api/mcp/servers/$MCP_NAME" -H 'Content-Type: application/json' -d '{"enabled":true}' >/dev/null
-echo "  已重新启用 ${MCP_NAME}（状态会在下次 GET 时刷新）"
-
-curl -sS -o /dev/null -w "  DELETE HTTP %{http_code}\n" -X DELETE "$API/api/mcp/servers/$MCP_NAME"
-curl -sS "$API/api/mcp/servers" > "$OUT/mcp_deleted.json"
-python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print("  删除后仍在列表？", any(i["name"]==sys.argv[2] for i in d["items"]))' "$OUT/mcp_deleted.json" "$MCP_NAME"
+# MCP 的 POST/PATCH/DELETE 覆盖在 backend/tests/test_api_skills_mcp.py（这里原来建的是一个已删除的内置天气 Server）
+hr "9. MCP Server 列表已在上方第 3 步校验（CRUD 见 pytest）"
 
 hr "10. 技能注册 → 列表 → 删除（POST/DELETE /api/skills）"
 curl -sS -X POST "$API/api/skills" -H 'Content-Type: application/json' \

@@ -15,6 +15,13 @@ ERROR_CODES: dict[str, tuple[int, bool]] = {
     "PI_UNAVAILABLE": (503, True),
     "MODEL_UNAVAILABLE": (502, True),
     "PI_PROTOCOL_ERROR": (502, True),
+    "UNAUTHORIZED": (401, False),
+    "INVALID_CREDENTIALS": (401, False),
+    "USERNAME_TAKEN": (409, False),
+    "WEAK_PASSWORD": (400, False),
+    "RATE_LIMITED": (429, True),
+    "AUTH_DISABLED": (503, False),
+    "FORBIDDEN": (403, False),
     "BAD_REQUEST": (400, False),
     "INTERNAL_ERROR": (500, True),
 }

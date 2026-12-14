@@ -14,9 +14,12 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from .api import auth as auth_api
 from .api import chat, health, mcp, sessions, skills
 from .config import Settings, get_settings
+from .db import Database
 from .errors import ApiError
+from .services.auth import AuthService
 from .services.mcp import McpService
 from .services.sessions import SessionRegistry
 from .services.skills import SkillService
@@ -41,11 +44,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     skills_svc = SkillService(settings)
     mcp_svc = McpService(settings)
-    registry = SessionRegistry(settings, skills_svc, mcp_svc)
+    # 没配 PG_DSN 时退化为单机模式（无用户/无历史），配了就必须连得上
+    db = Database(settings.pg_dsn, settings.pg_schema) if settings.pg_dsn else None
+    auth_svc = AuthService(db) if db is not None else None
+    registry = SessionRegistry(settings, skills_svc, mcp_svc, db)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
         settings.ensure_dirs()
+        if db is not None:
+            try:
+                await db.init()
+            except Exception as exc:  # noqa: BLE001 - 起不来就别假装能登录
+                raise RuntimeError(f"连接 PostgreSQL 失败（PG_DSN / schema {settings.pg_schema}）：{exc}") from exc
         # 首次启动播种内置技能与默认 MCP Server
         skills_svc.ensure_builtins()
         mcp_svc.ensure_defaults()
@@ -59,6 +70,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             with contextlib.suppress(asyncio.CancelledError):
                 await reaper
             await registry.close_all()
+            if db is not None:
+                # 连接池必须显式释放：反复 create_app()（测试/热重载）会累积连接打满 PG
+                with contextlib.suppress(Exception):
+                    db.close()
 
     app = FastAPI(
         title="Pi Agent Backend",
@@ -70,6 +85,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.skills_svc = skills_svc
     app.state.mcp_svc = mcp_svc
     app.state.registry = registry
+    app.state.db = db
+    app.state.auth = auth_svc
 
     app.add_middleware(
         CORSMiddleware,
@@ -79,7 +96,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["*"],
     )
 
-    for router in (health.router, sessions.router, skills.router, mcp.router, chat.router):
+    for router in (auth_api.router, health.router, sessions.router, skills.router, mcp.router, chat.router):
         app.include_router(router, prefix=API_PREFIX)
 
     # ------------------------------------------------------------ 错误处理

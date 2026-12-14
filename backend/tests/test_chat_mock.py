@@ -46,7 +46,7 @@ def test_create_session_returns_real_capabilities(client):
     body = resp.json()
     assert body["sessionId"].startswith("s_")
     assert body["status"] in {"ready", "degraded"}
-    assert {s["name"] for s in body["skills"]} >= {"weather-query", "calculator"}
+    assert {s["name"] for s in body["skills"]} == {"calculator"}
     assert body["mcpServers"][0]["name"] == "mock-weather"
 
 
@@ -85,11 +85,11 @@ def test_chat_sse_full_chain(client):
 
 def test_chat_with_skill_command_emits_skill_invoked(client):
     sid = client.post("/api/sessions", json={}).json()["sessionId"]
-    events = chat_events(client, sid, "/skill:weather-query 北京天气怎么样？")
+    events = chat_events(client, sid, "/skill:calculator 帮我算一下 3*7+1")
     names = [e[0] for e in events]
     assert "skill_invoked" in names
     payload = dict(events)["skill_invoked"]
-    assert payload["skill"]["name"] == "weather-query"
+    assert payload["skill"]["name"] == "calculator"
     assert payload["via"] == "command"
     # 推导事件必须晚于 run_started
     assert names.index("skill_invoked") > names.index("run_started")
@@ -135,7 +135,6 @@ def test_disabled_skill_disappears_from_session_ready(client):
     assert client.patch("/api/skills/calculator", json={"enabled": False}).status_code == 200
     second = chat_events(client, sid, "你好")[0][1]
     assert "calculator" not in {s["name"] for s in second["skills"]}
-    assert "weather-query" in {s["name"] for s in second["skills"]}
 
 
 def test_session_reset_and_delete(client):

@@ -64,8 +64,12 @@ class AgentSession:
         title: str | None = None,
         driver: str = "live",
         client_id: str | None = None,
+        user_id: str | None = None,
+        resumed: bool = False,
     ) -> None:
         self.id = session_id
+        self.user_id = user_id
+        self.resumed = resumed
         self.settings = settings
         self.skills_svc = skills_svc
         self.mcp_svc = mcp_svc
@@ -204,7 +208,11 @@ class AgentSession:
             self.settings.pi_bin,
             "--mode",
             "rpc",
-            "--no-session",
+            # 会话落盘到 runtime/pi-sessions：进程重启、用户下次进来都能续上下文
+            "--session-id",
+            self.id,
+            "--session-dir",
+            str(self.settings.pi_sessions_dir),
             "--agent-dir",
             str(self.agent_dir),
         ]
@@ -325,6 +333,8 @@ class AgentSession:
             "pi": {"pid": self.pid, "restarts": self.restarts},
             "messageCount": len(self.messages),
             "lastActivityAt": self.last_activity_at,
+            "userId": self.user_id,
+            "resumed": self.resumed,
         }
         if detail:
             data["pendingRestart"] = self.pending_restart

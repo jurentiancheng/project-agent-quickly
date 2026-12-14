@@ -85,6 +85,10 @@ async def health(request: Request) -> dict[str, Any]:
             "allowDegrade": settings.allow_degrade,
         },
         "sessions": sessions,
+        "auth": {
+            "enabled": state.auth is not None,
+            "schema": settings.pg_schema if settings.pg_dsn else None,
+        },
         "skills": {"enabled": len(names["enabled"]), "disabled": len(names["disabled"])},
         "mcp": {"servers": len(merged), "connected": connected},
         "env": session_env_preview(settings),

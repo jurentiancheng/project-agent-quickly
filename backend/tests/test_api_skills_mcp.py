@@ -12,7 +12,7 @@ def test_health_reports_skills_and_mcp(client):
     assert resp.status_code == 200
     body = resp.json()
     assert body["driver"] == "mock"
-    assert body["skills"]["enabled"] >= 2  # 内置 weather-query / calculator
+    assert body["skills"]["enabled"] >= 1  # 内置技能只剩 calculator
     assert body["mcp"]["connected"] == 1
     assert "env" in body and body["env"]["PI_DRIVER"] == "mock"
 
@@ -20,12 +20,13 @@ def test_health_reports_skills_and_mcp(client):
 def test_builtin_skills_seeded(client):
     items = client.get("/api/skills").json()["items"]
     names = {i["name"] for i in items}
-    assert {"weather-query", "calculator"} <= names
-    weather = next(i for i in items if i["name"] == "weather-query")
-    assert weather["enabled"] is True
-    assert weather["source"] == "builtin"
-    assert "SKILL.md" in weather["files"]
-    assert weather["description"]
+    assert {"calculator"} <= names
+    assert "weather-query" not in names  # 内置技能只保留 calculator
+    calc = next(i for i in items if i["name"] == "calculator")
+    assert calc["enabled"] is True
+    assert calc["source"] == "builtin"
+    assert "SKILL.md" in calc["files"]
+    assert calc["description"]
 
 
 def test_create_skill_writes_skill_md(client, settings: Settings):
@@ -133,12 +134,13 @@ def test_add_mcp_server_rejects_bad_name(client):
 
 
 def test_patch_mcp_server_disable(client, settings: Settings):
-    resp = client.patch("/api/mcp/servers/mock-weather", json={"enabled": False})
+    client.post("/api/mcp/servers", json={"name": "kb-gw", "url": "http://127.0.0.1:3009/mcp"})
+    resp = client.patch("/api/mcp/servers/kb-gw", json={"enabled": False})
     assert resp.status_code == 200
     cfg = json.loads(settings.mcp_config_path.read_text(encoding="utf-8"))
-    assert cfg["mcpServers"]["mock-weather"]["enabled"] is False
+    assert cfg["mcpServers"]["kb-gw"]["enabled"] is False
     # 停用 ≠ 删除：条目仍在
-    assert "mock-weather" in cfg["mcpServers"]
+    assert "kb-gw" in cfg["mcpServers"]
 
 
 def test_delete_mcp_server(client):

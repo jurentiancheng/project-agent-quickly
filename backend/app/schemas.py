@@ -6,6 +6,17 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 
+class RegisterRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=32)
+    password: str = Field(min_length=6, max_length=128)
+    displayName: str | None = None
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
 class SessionCreateRequest(BaseModel):
     title: str | None = None
     clientId: str | None = None

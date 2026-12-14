@@ -248,7 +248,7 @@ cat <<EOF
 
    自动化联调  bash scripts/e2e.sh
    手工联调    打开前端 → /chat → 点「MCP + 技能全链路」→ 右侧应同时出现
-               「技能 weather-query」与「MCP mock-weather.get_weather」两张卡
+               「技能 calculator」与「MCP 已连接服务」一张卡
 
    按 Ctrl-C 结束全部进程
 EOF

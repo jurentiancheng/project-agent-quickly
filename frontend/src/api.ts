@@ -1,6 +1,10 @@
 /** 后端 REST + SSE 客户端。契约见 docs/pi-integration-spec.md §4 / §5。 */
 import type {
   ApiErrorBody,
+  AuthResult,
+  AuthUser,
+  SessionDetail,
+  SessionSummary,
   ChatEvent,
   Health,
   McpServerItem,
@@ -13,7 +17,24 @@ import type {
 const envBase = (import.meta.env.VITE_API_BASE ?? '').trim();
 /** 空字符串 = 走 vite dev proxy（见 vite.config.ts） */
 export const API_BASE = envBase.replace(/\/+$/, '');
+/** 会话历史开关：后端没配 PG 时为 false（单机模式） */
 export const API_PREFIX = `${API_BASE}/api`;
+
+const TOKEN_KEY = 'pi-demo-token';
+export const getToken = () => localStorage.getItem(TOKEN_KEY) ?? '';
+export const setToken = (token: string) => localStorage.setItem(TOKEN_KEY, token);
+export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
+
+/** 令牌失效时由 App 注册：统一踢回登录页 */
+let onUnauthorized: (() => void) | null = null;
+export const setUnauthorizedHandler = (fn: (() => void) | null) => {
+  onUnauthorized = fn;
+};
+
+function authHeaders(): Record<string, string> {
+  const token = getToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
 
 export class ApiError extends Error {
   code: string;
@@ -60,7 +81,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetch(`${API_PREFIX}${path}`, {
       ...init,
-      headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+      headers: { 'Content-Type': 'application/json', ...authHeaders(), ...(init?.headers ?? {}) },
     });
   } catch (e) {
     throw new ApiError(
@@ -75,12 +96,34 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const body = text ? safeJson(text) : null;
 
   if (!res.ok) {
-    throw toApiError(res, text);
+    const err = toApiError(res, text);
+    if (err.code === 'UNAUTHORIZED') onUnauthorized?.();
+    throw err;
   }
   return (body ?? {}) as T;
 }
 
+/* --------------------------------- 账号 --------------------------------- */
+
+export const register = (payload: { username: string; password: string; displayName?: string }) =>
+  request<AuthResult>('/auth/register', { method: 'POST', body: JSON.stringify(payload) });
+
+export const login = (payload: { username: string; password: string }) =>
+  request<AuthResult>('/auth/login', { method: 'POST', body: JSON.stringify(payload) });
+
+export const logout = () => request<void>('/auth/logout', { method: 'POST', body: '{}' });
+
+export const me = () => request<{ user: AuthUser }>('/auth/me');
+
 /* ------------------------------- 健康 / 会话 ------------------------------- */
+
+/** 当前用户的会话列表（含历史） */
+export const listSessions = () =>
+  request<{ items: SessionSummary[] }>('/sessions');
+
+/** 会话详情：消息 + 每轮的调用记录 */
+export const getSessionDetail = (id: string) =>
+  request<SessionDetail>(`/sessions/${encodeURIComponent(id)}/detail`);
 
 export const getHealth = () => request<Health>('/health');
 
@@ -178,7 +221,7 @@ export async function streamChat(
   try {
     res = await fetch(`${API_PREFIX}/chat`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...authHeaders() },
       body: JSON.stringify(payload),
       signal,
     });

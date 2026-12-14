@@ -3,6 +3,7 @@ fastapi>=0.115
 uvicorn[standard]>=0.30
 pydantic>=2.7
 PyYAML>=6.0
+psycopg2-binary>=2.9
 
 # 测试
 pytest>=8.0
