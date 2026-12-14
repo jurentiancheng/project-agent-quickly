@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from '../api';
-import { Badge, Code, Empty, Notice, Spinner } from '../components/ui';
+import { Badge, Empty, Notice, Spinner } from '../components/ui';
 import { Markdown } from '../components/Markdown';
-import { RefreshIcon, SendIcon, StopIcon, TrashIcon } from '../components/icons';
+import { PlusIcon, RefreshIcon, SendIcon, StopIcon } from '../components/icons';
 import { errorHint, pretty, stopReasonText, timeStr, truncate } from '../format';
-import type { ChatEvent, SessionInfo, TraceEntry } from '../types';
+import type {
+  ChatEvent,
+  RunRecord,
+  SessionInfo,
+  SessionSummary,
+  TraceEntry,
+} from '../types';
 
 interface Msg {
   id: string;
@@ -20,19 +26,70 @@ interface RawEvent {
   data: ChatEvent;
 }
 
-// 示例问题直接用 pi 的技能命令语法 `/skill:<name>`：
-// 只有带命令前缀时 pi 才会把 SKILL.md 展开并触发 skill_invoked 事件（契约 §5.4），
-// 否则「问天气」只会命中 MCP 工具，轨迹里看不到技能卡片。
+// 示例问题用 pi 的技能命令语法 /skill:<name>：带前缀才会展开 SKILL.md 触发 skill_invoked
 const SUGGESTIONS = [
-  {
-    label: 'MCP + 技能全链路',
-    text: '/skill:weather-query 北京天气怎么样？请用技能和 MCP 工具查询',
-  },
+  { label: 'MCP + 技能全链路', text: '/skill:calculator 帮我算一下 3*7+1，并查询北京天气' },
   { label: '仅技能', text: '/skill:calculator 帮我算一下 3*7+1 是多少' },
   { label: '纯对话', text: '你好，简单介绍一下你能做什么' },
 ];
 
+/** 历史 run 的事件 → 与实时轨迹同一套渲染结构 */
+function runToTrace(run: RunRecord | undefined): TraceEntry[] {
+  if (!run) return [];
+  const out: TraceEntry[] = [];
+  for (const e of run.events) {
+    const p = (e.payload ?? {}) as Record<string, any>;
+    const at = Date.parse(e.at) || Date.now();
+    if (e.type === 'skill') {
+      out.push({
+        kind: 'skill',
+        key: `s_${run.runId}_${e.seq}`,
+        at,
+        name: String(e.name ?? '技能'),
+        description: p.description ? String(p.description) : undefined,
+        via: p.via ? String(p.via) : undefined,
+      });
+    } else if (e.type === 'mcp_call') {
+      const [server, tool] = String(e.name ?? '?').split('.');
+      out.push({
+        kind: 'mcp',
+        key: `m_${run.runId}_${e.seq}`,
+        at,
+        callId: String(p.callId ?? ''),
+        server: server ?? '?',
+        tool: tool ?? '?',
+        args: p.args ?? undefined,
+        outputText: p.output ? String(p.output) : undefined,
+        isError: e.status === 'error',
+        durationMs: e.durationMs ?? undefined,
+        status: e.status === 'error' ? 'error' : e.status === 'running' ? 'running' : 'ok',
+      });
+    } else if (e.type === 'agent_call') {
+      out.push({
+        kind: 'agent',
+        key: `a_${run.runId}_${e.seq}`,
+        at,
+        provider: String((p.model as any)?.provider ?? run.model.provider ?? '?'),
+        model: String((p.model as any)?.id ?? run.model.id ?? '?'),
+        input: Number((p.usage as any)?.input ?? run.usage.input ?? 0),
+        output: Number((p.usage as any)?.output ?? run.usage.output ?? 0),
+        durationMs: e.durationMs ?? undefined,
+        stopReason: p.stopReason ? String(p.stopReason) : undefined,
+      });
+    }
+  }
+  return out;
+}
+
+const fmtTime = (iso: string) => {
+  const d = new Date(iso);
+  return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(
+    d.getHours(),
+  ).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
 export default function ChatPage() {
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [sessionLoading, setSessionLoading] = useState(false);
   const [sessionError, setSessionError] = useState<{ code: string; message: string; hint: string } | null>(
@@ -43,6 +100,8 @@ export default function ChatPage() {
   const [trace, setTrace] = useState<TraceEntry[]>([]);
   const [rawEvents, setRawEvents] = useState<RawEvent[]>([]);
   const [thinking, setThinking] = useState('');
+  const [traceOpen, setTraceOpen] = useState(false);
+  const [runs, setRuns] = useState<RunRecord[]>([]);
 
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
@@ -57,14 +116,62 @@ export default function ChatPage() {
   const assistantIdRef = useRef<string | null>(null);
   const messageListRef = useRef<HTMLDivElement | null>(null);
 
-  /* ------------------------------ 会话管理 ------------------------------ */
+  /* ------------------------------ 会话列表 ------------------------------ */
+
+  const refreshSessions = useCallback(async () => {
+    try {
+      const res = await api.listSessions();
+      setSessions(res.items ?? []);
+      return res.items ?? [];
+    } catch {
+      return [];
+    }
+  }, []);
+
+  const loadDetail = useCallback(async (id: string) => {
+    setSessionLoading(true);
+    setSessionError(null);
+    try {
+      const detail = await api.getSessionDetail(id);
+      setSession({ sessionId: detail.sessionId, status: 'ready', title: detail.title } as SessionInfo);
+      setMessages(
+        detail.messages.map((m) => ({
+          id: `h_${m.seq}`,
+          role: m.role,
+          text: m.content,
+          at: Date.parse(m.at) || Date.now(),
+        })),
+      );
+      setRuns(detail.runs ?? []);
+      setTrace(runToTrace(detail.runs[detail.runs.length - 1]));
+      setRawEvents([]);
+      setLastRun(
+        detail.runs.length
+          ? { runId: detail.runs[detail.runs.length - 1].runId, stopReason: detail.runs[detail.runs.length - 1].stopReason ?? undefined }
+          : null,
+      );
+    } catch (e) {
+      const err = e as api.ApiError;
+      setSessionError({ code: err.code ?? 'UNKNOWN', message: err.message, hint: errorHint(err.code ?? '') });
+    } finally {
+      setSessionLoading(false);
+    }
+  }, []);
 
   const openSession = useCallback(async () => {
     setSessionLoading(true);
     setSessionError(null);
     try {
-      const created = await api.createSession({ title: 'Web 试用会话' });
+      const created = await api.createSession({ title: '新会话' });
       setSession(created);
+      setMessages([]);
+      setTrace([]);
+      setRuns([]);
+      setRawEvents([]);
+      setThinking('');
+      setRunError(null);
+      setLastRun(null);
+      await refreshSessions();
       return created;
     } catch (e) {
       const err = e as api.ApiError;
@@ -77,22 +184,17 @@ export default function ChatPage() {
     } finally {
       setSessionLoading(false);
     }
-  }, []);
-
-  const refreshSession = useCallback(async (id: string) => {
-    try {
-      setSession(await api.getSession(id));
-    } catch {
-      /* 状态刷新失败不打断对话 */
-    }
-  }, []);
+  }, [refreshSessions]);
 
   useEffect(() => {
-    // React 严格模式会双跑 effect：用 ref 守卫，避免建出两个会话（§5.5）
-    if (bootRef.current) return;
+    if (bootRef.current) return; // 严格模式双跑守卫
     bootRef.current = true;
-    void openSession();
-  }, [openSession]);
+    void (async () => {
+      const items = await refreshSessions();
+      if (items.length) await loadDetail(items[0].sessionId);
+      else await openSession();
+    })();
+  }, [refreshSessions, loadDetail, openSession]);
 
   useEffect(() => {
     const el = messageListRef.current;
@@ -111,7 +213,6 @@ export default function ChatPage() {
 
   const handleEvent = useCallback(
     (event: string, data: ChatEvent) => {
-      // seq 去重（流内唯一，§5.1）
       if (typeof data.seq === 'number') {
         if (seenSeqRef.current.has(data.seq)) return;
         seenSeqRef.current.add(data.seq);
@@ -195,7 +296,6 @@ export default function ChatPage() {
             if (idx >= 0) {
               return prev.map((t, i) => (i === idx && t.kind === 'mcp' ? { ...t, ...patch } : t));
             }
-            // 没收到 started 的兜底：补一张已完成的卡
             return [
               ...prev,
               {
@@ -216,6 +316,20 @@ export default function ChatPage() {
           setMessages((prev) =>
             prev.map((m) => (m.id === id ? { ...m, text: String(data.text ?? m.text), streaming: false } : m)),
           );
+          const usage = (data.usage ?? {}) as { input?: number; output?: number };
+          setTrace((prev) => [
+            ...prev,
+            {
+              kind: 'agent',
+              key: `agent_${data.seq}`,
+              at: Date.now(),
+              provider: session?.model?.provider ?? '?',
+              model: session?.model?.id ?? '?',
+              input: Number(usage.input ?? 0),
+              output: Number(usage.output ?? 0),
+              stopReason: data.stopReason ? String(data.stopReason) : undefined,
+            },
+          ]);
           setLastRun((prev) => ({
             runId: prev?.runId,
             stopReason: data.stopReason ? String(data.stopReason) : prev?.stopReason,
@@ -244,7 +358,7 @@ export default function ChatPage() {
           break;
       }
     },
-    [ensureAssistant],
+    [ensureAssistant, session],
   );
 
   /* -------------------------------- 发送 -------------------------------- */
@@ -266,11 +380,10 @@ export default function ChatPage() {
       setStreaming(true);
       assistantIdRef.current = null;
       seenSeqRef.current = new Set();
+      setTrace([]);
+      setRawEvents([]);
 
-      setMessages((prev) => [
-        ...prev,
-        { id: `u_${Date.now()}`, role: 'user', text, at: Date.now() },
-      ]);
+      setMessages((prev) => [...prev, { id: `u_${Date.now()}`, role: 'user', text, at: Date.now() }]);
 
       const controller = new AbortController();
       abortRef.current = controller;
@@ -289,14 +402,13 @@ export default function ChatPage() {
           setRunError({ code, message: err.message, hint: errorHint(code) });
         }
       } finally {
-        // abort 后也要立刻解禁（§6.1：500ms 内可再发）
         setStreaming(false);
         abortRef.current = null;
         setMessages((prev) => prev.map((m) => (m.streaming ? { ...m, streaming: false } : m)));
-        void refreshSession(sess.sessionId);
+        void refreshSessions();
       }
     },
-    [input, streaming, session, openSession, handleEvent, refreshSession],
+    [input, streaming, session, openSession, handleEvent, refreshSessions],
   );
 
   const stop = useCallback(() => {
@@ -306,84 +418,49 @@ export default function ChatPage() {
     setMessages((prev) => prev.map((m) => (m.streaming ? { ...m, streaming: false } : m)));
   }, []);
 
-  const resetConversation = useCallback(async () => {
-    if (!session) return;
-    abortRef.current?.abort();
-    try {
-      await api.resetSession(session.sessionId);
-      setMessages([]);
-      setTrace([]);
-      setRawEvents([]);
-      setThinking('');
-      setRunError(null);
-      setLastRun(null);
-      assistantIdRef.current = null;
-      seenSeqRef.current = new Set();
-      void refreshSession(session.sessionId);
-    } catch (e) {
-      setRunError({ code: 'RESET_FAILED', message: (e as Error).message, hint: errorHint('') });
-    }
-  }, [session, refreshSession]);
+  const selectSession = useCallback(
+    async (id: string) => {
+      if (streaming) stop();
+      await loadDetail(id);
+    },
+    [streaming, stop, loadDetail],
+  );
 
   const skillsCount = session?.skills?.length ?? 0;
   const mcpOnline = (session?.mcpServers ?? []).filter((s) => s.state === 'connected').length;
+  const activeId = session?.sessionId ?? '';
 
   return (
     <div className="page chat-page">
       <header className="page-head">
         <div>
-          <h1>对话</h1>
+          <h1>智能体</h1>
           <p className="muted">输入问题 → Pi 规划 → 技能/MCP 调用 → 最终回答（SSE 实时事件）</p>
         </div>
         <div className="row gap">
-          <button type="button" className="btn btn-ghost" onClick={() => void openSession()} disabled={sessionLoading || streaming}>
-            {sessionLoading ? <Spinner label="建会话" /> : <><RefreshIcon /> 重建会话</>}
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => void refreshSessions()}
+            disabled={streaming}
+          >
+            <RefreshIcon /> 刷新列表
           </button>
-          <button type="button" className="btn btn-ghost" onClick={() => void resetConversation()} disabled={!session || streaming}>
-            <TrashIcon /> 清空对话
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => void openSession()}
+            disabled={sessionLoading || streaming}
+          >
+            {sessionLoading ? <Spinner label="建会话" /> : <><PlusIcon /> 新建会话</>}
           </button>
         </div>
       </header>
 
-      <section className="session-bar">
-        <div className="stat">
-          <span className="stat-label">会话</span>
-          <Code>{session?.sessionId ?? (sessionLoading ? '创建中…' : '未创建')}</Code>
-        </div>
-        <div className="stat">
-          <span className="stat-label">状态</span>
-          <Badge tone={session?.status === 'busy' ? 'warn' : session ? 'ok' : 'neutral'}>
-            {session?.status ?? 'closed'}
-          </Badge>
-        </div>
-        <div className="stat">
-          <span className="stat-label">模型</span>
-          <span className="mono small">{session?.model ? `${session.model.provider}/${session.model.id}` : '—'}</span>
-        </div>
-        <div className="stat">
-          <span className="stat-label">技能</span>
-          <span className="mono small">{skillsCount}</span>
-        </div>
-        <div className="stat">
-          <span className="stat-label">MCP</span>
-          <span className="mono small">{mcpOnline} 在线</span>
-        </div>
-        {session?.pendingRestart ? <Badge tone="warn">配置待重启生效</Badge> : null}
-        {lastRun?.stopReason ? (
-          <div className="stat">
-            <span className="stat-label">上一轮</span>
-            <span className="small">{stopReasonText(lastRun.stopReason)}</span>
-          </div>
-        ) : null}
-      </section>
-
       {sessionError ? (
-        <Notice tone="error" title={`会话创建失败 ${sessionError.code}`}>
+        <Notice tone="error" title={`会话加载失败 ${sessionError.code}`} onClose={() => setSessionError(null)}>
           {sessionError.message}
           <div className="muted small">{sessionError.hint}</div>
-          <button type="button" className="btn btn-ghost tiny" onClick={() => void openSession()}>
-            重试
-          </button>
         </Notice>
       ) : null}
 
@@ -394,8 +471,46 @@ export default function ChatPage() {
         </Notice>
       ) : null}
 
-      <div className="chat-grid">
+      <div className={`agent-shell ${traceOpen ? 'trace-open' : 'trace-closed'}`}>
+        {/* 左侧：会话列表 */}
+        <aside className="sessions-panel">
+          <div className="panel-head">
+            <span>会话</span>
+            <span className="muted small">{sessions.length}</span>
+          </div>
+          <div className="session-list">
+            {sessions.length === 0 ? (
+              <div className="muted small" style={{ padding: '10px 12px' }}>
+                还没有会话，点右上角「新建会话」。
+              </div>
+            ) : null}
+            {sessions.map((s) => (
+              <button
+                key={s.sessionId}
+                type="button"
+                className={`session-item ${s.sessionId === activeId ? 'active' : ''}`}
+                onClick={() => void selectSession(s.sessionId)}
+              >
+                <span className="session-title ellipsis">{s.title || '新会话'}</span>
+                <span className="session-meta muted small">
+                  {fmtTime(s.updatedAt ?? '')} · {s.runCount ?? 0} 轮 ·{' '}
+                  {((s.tokens?.input ?? 0) + (s.tokens?.output ?? 0)).toLocaleString()} tok
+                </span>
+              </button>
+            ))}
+          </div>
+        </aside>
+
+        {/* 中间：对话 */}
         <section className="messages-card">
+          <div className="panel-head">
+            <span className="ellipsis">{session?.title ?? '新会话'}</span>
+            <span className="muted small mono">
+              {session?.sessionId ?? '—'} · {skillsCount} 技能 · MCP {mcpOnline}
+              {lastRun?.stopReason ? ` · 上一轮 ${stopReasonText(lastRun.stopReason)}` : ''}
+            </span>
+          </div>
+
           <div className="messages" ref={messageListRef}>
             {messages.length === 0 && !thinking ? (
               <Empty>
@@ -452,114 +567,153 @@ export default function ChatPage() {
 
           <div className="composer">
             <div className="composer-box">
-            <textarea
-              className="composer-input"
-              placeholder="输入问题，Enter 发送 / Shift+Enter 换行"
-              value={input}
-              rows={2}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  // 中文输入法选词时的 Enter 不能当发送（isComposing 守卫）
-                  if (e.nativeEvent.isComposing) return;
-                  e.preventDefault();
-                  void send();
-                }
-              }}
-              disabled={streaming}
-            />
-            <div className="composer-actions">
-              <span className="composer-hint">Enter 发送 · Shift+Enter 换行</span>
-              {streaming ? (
-                <button type="button" className="btn btn-danger" onClick={stop}>
-                  <StopIcon /> 停止
-                </button>
-              ) : (
-                <button type="button" className="btn btn-primary" onClick={() => void send()} disabled={!input.trim()}>
-                  <SendIcon /> 发送
-                </button>
-              )}
-            </div>
+              <textarea
+                className="composer-input"
+                placeholder="输入问题，Enter 发送 / Shift+Enter 换行"
+                value={input}
+                rows={2}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    if (e.nativeEvent.isComposing) return; // 中文输入法选词
+                    e.preventDefault();
+                    void send();
+                  }
+                }}
+                disabled={streaming}
+              />
+              <div className="composer-actions">
+                <span className="composer-hint">Enter 发送 · Shift+Enter 换行</span>
+                {streaming ? (
+                  <button type="button" className="btn btn-danger" onClick={stop}>
+                    <StopIcon /> 停止
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => void send()}
+                    disabled={!input.trim()}
+                  >
+                    <SendIcon /> 发送
+                  </button>
+                )}
+              </div>
             </div>
             <div className="composer-foot muted small">
-              {session ? `requestId 每次重试都换新；当前 ${streaming ? '流式接收中' : '空闲'}` : '等待会话创建'}
+              {session
+                ? `共 ${Math.max(runs.length, Math.ceil(messages.length / 2))} 轮记录；当前 ${
+                    streaming ? '流式接收中' : '空闲'
+                  }`
+                : '等待会话创建'}
             </div>
           </div>
         </section>
 
-        <aside className="trace-card">
-          <div className="card-head">
-            <h2>调用轨迹</h2>
+        {/* 右侧：调用轨迹（默认折叠） */}
+        <aside className={`trace-card ${traceOpen ? '' : 'is-collapsed'}`}>
+          <button type="button" className="trace-toggle" onClick={() => setTraceOpen((v) => !v)}>
+            <span className="trace-toggle-ico">{traceOpen ? '›' : '‹'}</span>
+            <span className="trace-toggle-label">{traceOpen ? '收起轨迹' : '调用轨迹'}</span>
             <span className="muted small">{trace.length} 条</span>
-          </div>
-          <div className="trace-list">
-            {trace.length === 0 ? (
-              <Empty>本轮还没有技能 / MCP 事件。技能是否加载看顶部「技能」数量。</Empty>
-            ) : null}
-            {trace.map((t) =>
-              t.kind === 'skill' ? (
-                <div key={t.key} className="trace-item skill">
-                  <div className="trace-head">
-                    <Badge tone="info">技能</Badge>
-                    <span className="mono">{t.name}</span>
-                    <span className="muted small">{timeStr(t.at)}</span>
-                  </div>
-                  {t.description ? <div className="trace-desc">{t.description}</div> : null}
-                  {t.via ? <div className="muted small">触发方式：{t.via === 'command' ? '显式 /skill 调用' : '模型读取 SKILL.md'}</div> : null}
-                </div>
-              ) : (
-                <div key={t.key} className={`trace-item mcp ${t.status}`}>
-                  <div className="trace-head">
-                    <Badge tone={t.status === 'error' ? 'error' : t.status === 'running' ? 'warn' : 'ok'}>MCP</Badge>
-                    <span className="mono">
-                      {t.server}.{t.tool}
-                    </span>
-                    <span className="muted small">{timeStr(t.at)}</span>
-                    {t.status === 'running' ? <Spinner /> : null}
-                    {typeof t.durationMs === 'number' ? (
-                      <span className="muted small">{t.durationMs}ms</span>
-                    ) : null}
-                  </div>
-                  {t.fullName ? <div className="muted small mono">{t.fullName}</div> : null}
-                  {t.args !== undefined ? (
-                    <details className="trace-detail">
-                      <summary>入参</summary>
-                      <pre>{pretty(t.args)}</pre>
-                    </details>
-                  ) : null}
-                  {t.outputText ? (
-                    <details className="trace-detail" open={Boolean(t.isError)}>
-                      <summary>{t.isError ? '错误输出' : '返回结果'}</summary>
-                      <pre className={t.isError ? 'err' : ''}>{truncate(t.outputText, 1200)}</pre>
-                    </details>
-                  ) : null}
-                  {t.structuredContent ? (
-                    <details className="trace-detail">
-                      <summary>structuredContent</summary>
-                      <pre>{truncate(pretty(t.structuredContent), 1200)}</pre>
-                    </details>
-                  ) : null}
-                </div>
-              ),
-            )}
-          </div>
+          </button>
 
-          <details className="raw-events">
-            <summary>原始事件流（{rawEvents.length} 帧）</summary>
-            <div className="raw-list">
-              {rawEvents.map((r, i) => (
-                <div key={`${r.seq}-${i}`} className="raw-row">
-                  <span className="raw-seq">#{r.seq}</span>
-                  <span className={`raw-event ev-${r.event}`}>{r.event}</span>
-                  <span className="raw-data" title={pretty(r.data)}>
-                    {truncate(JSON.stringify(r.data), 160)}
-                  </span>
+          {traceOpen ? (
+            <>
+              <div className="trace-list">
+                {trace.length === 0 ? (
+                  <Empty>本轮还没有技能 / MCP / 模型调用记录。</Empty>
+                ) : null}
+                {trace.map((t) => renderTrace(t))}
+              </div>
+              <details className="raw-events">
+                <summary>原始事件流（{rawEvents.length} 帧）</summary>
+                <div className="raw-list">
+                  {rawEvents.map((r, i) => (
+                    <div key={`${r.seq}-${i}`} className="raw-row">
+                      <span className="raw-seq">#{r.seq}</span>
+                      <span className={`raw-event ev-${r.event}`}>{r.event}</span>
+                      <span className="raw-data" title={pretty(r.data)}>
+                        {truncate(JSON.stringify(r.data), 160)}
+                      </span>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </details>
+              </details>
+            </>
+          ) : null}
         </aside>
       </div>
+    </div>
+  );
+}
+
+function renderTrace(t: TraceEntry) {
+  if (t.kind === 'skill') {
+    return (
+      <div key={t.key} className="trace-item skill">
+        <div className="trace-head">
+          <Badge tone="info">技能</Badge>
+          <span className="mono">{t.name}</span>
+          <span className="muted small">{timeStr(t.at)}</span>
+        </div>
+        {t.description ? <div className="trace-desc">{t.description}</div> : null}
+        {t.via ? (
+          <div className="muted small">
+            触发方式：{t.via === 'command' ? '显式 /skill 调用' : '模型读取 SKILL.md'}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+  if (t.kind === 'agent') {
+    return (
+      <div key={t.key} className="trace-item agent">
+        <div className="trace-head">
+          <Badge tone="ok">模型</Badge>
+          <span className="mono ellipsis" title={`${t.provider}/${t.model}`}>
+            {t.provider}/{t.model}
+          </span>
+          <span className="muted small">{timeStr(t.at)}</span>
+          {typeof t.durationMs === 'number' ? <span className="muted small">{t.durationMs}ms</span> : null}
+        </div>
+        <div className="muted small">
+          tokens 入 {t.input} / 出 {t.output}
+          {t.stopReason ? ` · ${t.stopReason}` : ''}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div key={t.key} className={`trace-item mcp ${t.status}`}>
+      <div className="trace-head">
+        <Badge tone={t.status === 'error' ? 'error' : t.status === 'running' ? 'warn' : 'ok'}>MCP</Badge>
+        <span className="mono">
+          {t.server}.{t.tool}
+        </span>
+        <span className="muted small">{timeStr(t.at)}</span>
+        {t.status === 'running' ? <Spinner /> : null}
+        {typeof t.durationMs === 'number' ? <span className="muted small">{t.durationMs}ms</span> : null}
+      </div>
+      {t.fullName ? <div className="muted small mono">{t.fullName}</div> : null}
+      {t.args !== undefined ? (
+        <details className="trace-detail">
+          <summary>入参</summary>
+          <pre>{pretty(t.args)}</pre>
+        </details>
+      ) : null}
+      {t.outputText ? (
+        <details className="trace-detail" open={Boolean(t.isError)}>
+          <summary>{t.isError ? '错误输出' : '返回结果'}</summary>
+          <pre className={t.isError ? 'err' : ''}>{truncate(t.outputText, 1200)}</pre>
+        </details>
+      ) : null}
+      {t.structuredContent ? (
+        <details className="trace-detail">
+          <summary>structuredContent</summary>
+          <pre>{truncate(pretty(t.structuredContent), 1200)}</pre>
+        </details>
+      ) : null}
     </div>
   );
 }

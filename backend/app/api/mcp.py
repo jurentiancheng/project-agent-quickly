@@ -4,27 +4,42 @@
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 
 from ..schemas import McpServerCreateRequest, McpServerPatchRequest
+from ..services.mcp import MASKED_SECRET
+from .deps import optional_user, require_admin
 
 router = APIRouter(tags=["mcp"])
 
+# 读：登录即可（全局配置对所有用户可见，凭据另行打码）；写：仅管理员（stdio command 等于任意进程执行）
+ReadUser = Annotated[dict[str, Any] | None, Depends(optional_user)]
+Admin = Annotated[dict[str, Any] | None, Depends(require_admin)]
+
+
+def _mask(item: dict[str, Any]) -> dict[str, Any]:
+    """env / headers 的值是凭据，回显一律打码。"""
+    for key in ("env", "headers"):
+        value = item.get(key)
+        if isinstance(value, dict) and value:
+            item[key] = {k: MASKED_SECRET for k in value}
+    return item
+
 
 @router.get("/mcp/servers")
-async def list_servers(request: Request) -> dict[str, Any]:
+async def list_servers(request: Request, user: ReadUser) -> dict[str, Any]:
     state = request.app.state
     mcp_svc = state.mcp_svc
     probe = await mcp_svc.probe(state.settings.probe_agent_dir)
-    items = mcp_svc.merge_state(mcp_svc.list_config(), probe)
+    items = [_mask(i) for i in mcp_svc.merge_state(mcp_svc.list_config(), probe)]
     return {"items": items, "errors": probe.get("errors") or [], "piNote": probe.get("note")}
 
 
 @router.post("/mcp/servers", status_code=201)
-async def create_server(payload: McpServerCreateRequest, request: Request) -> JSONResponse:
+async def create_server(payload: McpServerCreateRequest, request: Request, admin: Admin) -> JSONResponse:
     state = request.app.state
     body = payload.model_dump()
     item = state.mcp_svc.add(body)
@@ -36,23 +51,29 @@ async def create_server(payload: McpServerCreateRequest, request: Request) -> JS
     item["error"] = None
     return JSONResponse(
         status_code=201,
-        content={"item": item, "appliedToSessions": applied, "deferredSessions": deferred},
+        content={"item": _mask(item), "appliedToSessions": applied, "deferredSessions": deferred},
     )
 
 
 @router.patch("/mcp/servers/{name}")
-async def patch_server(name: str, payload: McpServerPatchRequest, request: Request) -> dict[str, Any]:
+async def patch_server(
+    name: str, payload: McpServerPatchRequest, request: Request, admin: Admin
+) -> dict[str, Any]:
     state = request.app.state
     item = state.mcp_svc.update(name, payload.model_dump(exclude_none=True))
     state.mcp_svc.sync_to(state.settings.probe_agent_dir)
     applied, deferred = await state.registry.apply_config_change()
     probe = await state.mcp_svc.probe(state.settings.probe_agent_dir, force=True)
     merged = state.mcp_svc.merge_state([item], probe)
-    return {"item": merged[0] if merged else item, "appliedToSessions": applied, "deferredSessions": deferred}
+    return {
+        "item": _mask(merged[0]) if merged else _mask(item),
+        "appliedToSessions": applied,
+        "deferredSessions": deferred,
+    }
 
 
 @router.delete("/mcp/servers/{name}")
-async def delete_server(name: str, request: Request) -> Response:
+async def delete_server(name: str, request: Request, admin: Admin) -> Response:
     state = request.app.state
     state.mcp_svc.delete(name)
     state.mcp_svc.sync_to(state.settings.probe_agent_dir)

@@ -31,7 +31,6 @@ backend/
 │       ├── mcp.py            # mcp.json 读写 + `pi mcp list --json` 取真实状态
 │       └── sessions.py       # 会话注册表：配置热生效重启、空闲回收
 ├── builtin_skills/           # 内置技能（首次启动播种进 runtime/skills）
-│   ├── weather-query/        # 天气：优先调 MCP 工具，回退本地脚本
 │   └── calculator/           # 计算器：真的跑 scripts/calc.py（安全求值，不用 eval）
 ├── mcp_servers/mock_weather_mcp.py   # 本地 stdio MCP Server（get_weather / get_air_quality）
 ├── tools/
@@ -148,7 +147,7 @@ bash backend/scripts/curl_smoke.sh                       # 终端 C
 ```
 
 `curl_smoke.sh` 会依次验证：健康检查 → 技能列表 → MCP 列表（真实状态）→ 建会话 →
-`/skill:weather-query 北京天气怎么样？` 的 SSE 流 → 事件序列断言 → `/messages` →
+`/skill:calculator 帮我算一下 3*7+1` 的 SSE 流 → 事件序列断言 → `/messages` →
 技能停用/恢复 → **MCP 注册→连接→停用→启用→删除** → **技能注册→删除** → 删除会话。
 产物落在 `$TMPDIR/pi-smoke/`（`health.json` / `sse.txt` / `mcp_*.json` / ...）。
 全流程退出码 0 即通过（脚本内部已断言 `state=connected`、`tools` 非空、删除后不在列表）。
@@ -199,7 +198,7 @@ curl -s http://127.0.0.1:8000/api/health
 SID=$(curl -s -X POST http://127.0.0.1:8000/api/sessions -H 'Content-Type: application/json' -d '{}' \
       | python3 -c 'import json,sys;print(json.load(sys.stdin)["sessionId"])')
 curl -N -X POST http://127.0.0.1:8000/api/chat -H 'Content-Type: application/json' \
-  -d "{\"sessionId\":\"$SID\",\"message\":\"/skill:weather-query 北京天气怎么样？\",\"requestId\":\"r_1\"}"
+  -d "{\"sessionId\":\"$SID\",\"message\":\"/skill:calculator 帮我算一下 3*7+1\",\"requestId\":\"r_1\"}"
 ```
 
 ---
@@ -209,11 +208,11 @@ curl -N -X POST http://127.0.0.1:8000/api/chat -H 'Content-Type: application/jso
 真实 pi 子进程 + 本地 stdio MCP Server + OpenAI 兼容 mock 模型，一次问答的 SSE 帧：
 
 ```
-session_ready  {"skills":[{"name":"calculator"},{"name":"weather-query"}],
-                "mcpServers":[{"name":"mock-weather","state":"connected"}],"driver":"live"}
+session_ready  {"skills":[{"name":"calculator"}],
+                "mcpServers":[{"name":"guanlang-kb","state":"connected"}],"driver":"live"}
 run_started    {"runId":"run_47b55d1f","requestId":"r_smoke"}
-skill_invoked  {"skill":{"name":"weather-query",...},"via":"command"}
-mcp_call_started  {"callId":"call_mock_1","server":"mock-weather","tool":"get_weather",
+skill_invoked  {"skill":{"name":"calculator",...},"via":"command"}
+mcp_call_started  {"callId":"call_mock_1","server":"guanlang-kb","tool":"kb_search",
                    "fullName":"mcp__mock_weather__get_weather","args":{"city":"北京"}}
 mcp_call_finished {"callId":"call_mock_1","isError":false,"durationMs":3,
                    "outputText":"{\"city\": \"北京\", \"temp\": 21, \"cond\": \"晴\", ...}",
@@ -237,7 +236,7 @@ done           {"stopReason":"stop","messageCount":3}
    （已写进 `config.py` 默认值与 `.env.example`，并回填到规范 §3.1/P9）。
    排查手法：`logs/<sid>.jsonl` + `tools/probe_live.py`，或看 mock 模型日志里 `tools=[...]`。
 2. **`exposure` 默认是 `codemode`**，模型"找不到工具"。后端注册时强制写 `direct`，`PATCH` 才允许改。
-3. **工具全名归一化**：`mock-weather` → `mcp__mock_weather__get_weather`。反解优先用
+3. **工具全名归一化**：`guanlang-kb` → `mcp__guanlang_kb__kb_search`。反解优先用
    `tool_execution_end.result.details.{server,tool}`，不要拼字符串。
 4. **RPC 没有 reload/skill/mcp 命令**：改技能或 MCP 后必须重启子进程（空闲就地重启，busy 会话
    `pendingRestart` 在本轮 `done` 后重启）。

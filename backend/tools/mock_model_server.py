@@ -246,6 +246,10 @@ class Handler(BaseHTTPRequestHandler):
             if expr:
                 script = os.path.join(self.config.calc_skill_dir, "scripts", "calc.py")
                 return "bash", {"command": f'python3 "{script}" "{expr}"'}
+        if tool_names and re.search(r"查询|检索|搜索|知识库", text):
+            # 任意 MCP 服务：优先 search 类工具，参数按最常见的 query 传
+            tool = next((n for n in tool_names if "search" in n.lower()), tool_names[0])
+            return tool, {"query": text[-40:]}
         return None
 
     @staticmethod

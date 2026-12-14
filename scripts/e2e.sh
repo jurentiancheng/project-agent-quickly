@@ -44,6 +44,8 @@ if [[ -z "$BASE_URL" ]]; then
   # 先删掉可能残留的 endpoints.env：否则下面的等待循环会立刻读到"上一次跑完的旧端口"，
   # 断言就打到一个已经关掉的服务上（实测踩到：Connection refused）。
   rm -f "$LOG_DIR/endpoints.env"
+  # 自己拉起的栈里，把验收账号设为管理员：技能/MCP 的启停断言需要写权限
+  export ADMIN_USERNAMES="e2e_admin${ADMIN_USERNAMES:+,$ADMIN_USERNAMES}"
   # 显式 --with-mock-model：联调断言依赖假模型的确定性输出，且不该烧真实 token。
   # bash 3.2 下 set -u + 空数组直接展开会 unbound，用 +"..." 守卫
   bash scripts/dev.sh --with-mock-model ${DEV_ARGS[@]+"${DEV_ARGS[@]}"} >"$LOG_DIR/e2e_boot.log" 2>&1 &

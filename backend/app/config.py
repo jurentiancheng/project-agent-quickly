@@ -177,6 +177,16 @@ class Settings:
     # 子进程 cwd（技能脚本的相对路径基准）；默认 agent-dir
     session_cwd: str = ""
 
+    # 用户与会话历史库（PostgreSQL）。DSN 里带口令，只放 .env，不提交
+    pg_dsn: str = ""
+    pg_schema: str = "agent_demo"
+    # 管理员用户名（逗号分隔）：只有他们能改全局 MCP / 技能配置。
+    # 全局配置是共享的，写入等于给所有会话换工具，不能让任意注册用户动。
+    admin_usernames: tuple[str, ...] = ()
+
+    def is_admin(self, username: str | None) -> bool:
+        return bool(username) and username.strip().lower() in self.admin_usernames
+
     @property
     def skills_dir(self) -> Path:
         return self.runtime_dir / "skills"
@@ -198,6 +208,11 @@ class Settings:
         return self.runtime_dir / "logs"
 
     @property
+    def pi_sessions_dir(self) -> Path:
+        # pi 原生会话文件（--session-dir）；重启后靠它恢复上下文
+        return self.runtime_dir / "pi-sessions"
+
+    @property
     def mcp_config_path(self) -> Path:
         # 全局 MCP 配置（McpService 唯一事实源），会话启动时复制进各自 agent-dir
         return self.runtime_dir / "mcp.json"
@@ -210,10 +225,6 @@ class Settings:
     @property
     def builtin_skills_dir(self) -> Path:
         return BACKEND_ROOT / "builtin_skills"
-
-    @property
-    def mcp_servers_dir(self) -> Path:
-        return BACKEND_ROOT / "mcp_servers"
 
     # ---------------------------------------------------------------- 模型端点
     @staticmethod
@@ -248,6 +259,7 @@ class Settings:
             self.agents_dir,
             self.logs_dir,
             self.probe_agent_dir,
+            self.pi_sessions_dir,
         ):
             d.mkdir(parents=True, exist_ok=True)
 
@@ -277,6 +289,11 @@ class Settings:
             mcp_probe_timeout_sec=_env_int("PI_MCP_PROBE_TIMEOUT_SEC", 60),
             heartbeat_sec=_env_int("PI_HEARTBEAT_SEC", 15),
             session_cwd=_env("PI_SESSION_CWD", ""),
+            pg_dsn=_env("PG_DSN", ""),
+            pg_schema=_env("PG_SCHEMA", "agent_demo"),
+            admin_usernames=tuple(
+                u.strip().lower() for u in _env("ADMIN_USERNAMES", "").split(",") if u.strip()
+            ),
         )
 
 

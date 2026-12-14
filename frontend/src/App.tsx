@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import * as api from './api';
-import { Badge } from './components/ui';
+import { Badge, Spinner } from './components/ui';
 import { ChatIcon, LogoMark, PlugIcon, SkillIcon } from './components/icons';
 import ChatPage from './pages/ChatPage';
+import LoginPage from './pages/LoginPage';
 import SkillsPage from './pages/SkillsPage';
 import McpPage from './pages/McpPage';
-import type { Health } from './types';
+import type { AuthUser, Health } from './types';
 
 const NAV = [
-  { to: '/chat', label: '对话', icon: <ChatIcon /> },
+  { to: '/chat', label: '智能体', icon: <ChatIcon /> },
   { to: '/skills', label: '技能管理', icon: <SkillIcon /> },
   { to: '/mcp', label: 'MCP 管理', icon: <PlugIcon /> },
 ];
@@ -17,6 +18,8 @@ const NAV = [
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
+  const [token, setTokenState] = useState(api.getToken());
+  const [user, setUser] = useState<AuthUser | null>(null);
 
   const loadHealth = useCallback(async () => {
     try {
@@ -34,6 +37,54 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [loadHealth]);
 
+  // 任意接口返回 401 → 清 token 回登录页
+  useEffect(() => {
+    api.setUnauthorizedHandler(() => {
+      api.clearToken();
+      setUser(null);
+      setTokenState('');
+    });
+    return () => api.setUnauthorizedHandler(null);
+  }, []);
+
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    void api
+      .me()
+      .then((res) => {
+        if (!cancelled) setUser(res.user);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        // 只有明确的鉴权失败才清 token；断网 / 5xx 不该把已登录用户踢回登录页
+        if ((e as api.ApiError)?.code === 'UNAUTHORIZED') {
+          api.clearToken();
+          setUser(null);
+          setTokenState('');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  // health 没返回前不要假设需要登录，否则单机模式（auth.enabled=false）会闪一下登录页
+  const authRequired = health?.auth?.enabled === true;
+  const loggedIn = !authRequired || Boolean(token);
+  const authPending = health === null && !healthError;
+
+  const logout = async () => {
+    try {
+      await api.logout();
+    } catch {
+      /* 退出接口失败也照清本地 */
+    }
+    api.clearToken();
+    setUser(null);
+    setTokenState('');
+  };
+
   const statusTone = healthError ? 'error' : health?.status === 'ok' ? 'ok' : 'warn';
   const statusText = healthError
     ? '后端未连通'
@@ -42,6 +93,18 @@ export default function App() {
       : health?.status === 'degraded'
         ? '降级（mock）'
         : '未知';
+
+  if (authPending) {
+    return (
+      <div className="login-wrap">
+        <Spinner label="连接后端" />
+      </div>
+    );
+  }
+
+  if (!loggedIn) {
+    return <LoginPage onDone={() => setTokenState(api.getToken())} />;
+  }
 
   return (
     <div className="app">
@@ -116,11 +179,25 @@ export default function App() {
             ) : null}
           </div>
         </div>
+
+        {authRequired ? (
+          <div className="user-card">
+            <span className="avatar">{(user?.displayName ?? '?').slice(0, 1).toUpperCase()}</span>
+            <div className="user-meta">
+              <div className="user-name ellipsis">{user?.displayName ?? '未登录'}</div>
+              <div className="user-sub mono ellipsis">@{user?.username ?? '—'}</div>
+            </div>
+            <button type="button" className="btn btn-link" onClick={() => void logout()}>
+              退出
+            </button>
+          </div>
+        ) : null}
       </aside>
 
       <main className="main">
         <Routes>
           <Route path="/" element={<Navigate to="/chat" replace />} />
+          <Route path="/login" element={<Navigate to="/chat" replace />} />
           <Route path="/chat" element={<ChatPage />} />
           <Route path="/skills" element={<SkillsPage />} />
           <Route path="/mcp" element={<McpPage />} />

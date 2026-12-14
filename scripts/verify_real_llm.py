@@ -71,10 +71,38 @@ def is_local_endpoint(url: str) -> bool:
         return False
 
 
+TOKEN: str = ""
+
+
+def auth_headers() -> dict[str, str]:
+    return {"Authorization": f"Bearer {TOKEN}"} if TOKEN else {}
+
+
+def ensure_login(base: str) -> None:
+    """后端启用账号体系时先注册一个验收账号；未启用则跳过。"""
+    global TOKEN
+    import time as _time
+    import urllib.error
+
+    user = f"verify_{int(_time.time())}"
+    body = json.dumps({"username": user, "password": "verify-pw-123456"}).encode("utf-8")
+    req = urllib.request.Request(
+        base + "/api/auth/register", data=body, method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            TOKEN = json.loads(resp.read().decode("utf-8")).get("token", "")
+        print(f"→ 已登录验收账号 {user}")
+    except (urllib.error.HTTPError, urllib.error.URLError) as exc:
+        print(f"→ 账号体系未启用（{exc}），按无鉴权模式继续")
+
+
 def api_json(base: str, method: str, path: str, payload: Any = None, timeout: float = 180) -> Any:
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(
-        base + path, data=data, method=method, headers={"Content-Type": "application/json"}
+        base + path, data=data, method=method,
+        headers={"Content-Type": "application/json", **auth_headers()},
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         raw = resp.read().decode("utf-8")
@@ -109,7 +137,7 @@ def chat_stream(base: str, session_id: str, message: str, timeout: float = 240) 
         base + "/api/chat",
         data=body,
         method="POST",
-        headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
+        headers={"Content-Type": "application/json", "Accept": "text/event-stream", **auth_headers()},
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         assert resp.status == 200, resp.status
@@ -220,6 +248,7 @@ def main(argv: list[str] | None = None) -> int:
             print("\n".join(run_log.read_text(encoding="utf-8").splitlines()[-25:]), file=sys.stderr)
             return 1
         print(f"  后端 {backend_url}")
+        ensure_login(backend_url)
 
         run_text = run_log.read_text(encoding="utf-8", errors="replace")
         health = api_json(backend_url, "GET", "/api/health")

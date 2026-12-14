@@ -41,7 +41,7 @@ bash scripts/dev.sh                           # 起 mock 模型 + 后端 + 前�
 ```
 
 浏览器打开打印出来的前端地址 → `/chat` → 点示例 **「MCP + 技能全链路」** → 发送。
-右侧应同时出现 **「技能 weather-query」** 与 **「MCP mock-weather.get_weather」** 两张卡，
+右侧应出现 **「技能 calculator」** 与 **「MCP 已连接服务」** 两张卡，
 下方「原始事件流」为 10 帧：`session_ready → run_started → skill_invoked → mcp_call_started →
 mcp_call_finished → text_delta ×3 → final_answer → done`。
 
@@ -88,6 +88,23 @@ python3 scripts/verify_real_llm.py          # 22 项：起 dev.sh（真配置）
 
 ---
 
+### 账号与会话历史（PostgreSQL）
+
+配了 `PG_DSN` 就启用账号体系：打开前端先登录/注册，会话与每轮的调用记录按用户隔离存在 PG 的
+`PG_SCHEMA`（默认 `agent_demo`）里，重启后仍可查、可续聊（pi 用 `--session-id` 恢复原生会话上下文）。
+
+```bash
+# backend/.env（.gitignore 已覆盖，不要提交）
+PG_DSN=postgresql://user:pass@host:5432/dbname
+PG_SCHEMA=agent_demo
+```
+
+- 表结构由后端启动时自动建（`users / tokens / sessions / messages / runs / events`）
+- `ADMIN_USERNAMES=user1,user2`：只有这些人能改全局 MCP / 技能配置（MCP 的 stdio 配置带 `command`，写进去等于让后端起进程）；普通用户只读
+- 密码 scrypt 加盐，token 只存 sha256；接口统一 `Authorization: Bearer <token>`
+- 留空 `PG_DSN` = 单机模式（无登录、无历史），只用于离线和测试
+- 记录粒度：每轮（run）一条 + 工具调用（技能/MCP）与模型调用各若干条事件；落库前对 key、DSN 口令、Bearer 做正则脱敏
+
 ## 2. 端到端联调
 
 ### 2.1 自动化（一条命令，CI 可用）
@@ -106,11 +123,11 @@ BASE_URL=http://127.0.0.1:5175 bash scripts/e2e.sh   # 指定地址（可指向�
 | 2 | 建会话拿到 `sessionId` | 会话层通 |
 | 3 | 事件顺序 `session_ready→run_started→skill_invoked→mcp_call_started→mcp_call_finished→final_answer→done` | **技能先于 MCP，链路顺序正确** |
 | 4 | `seq` 从 1 起连续递增、`done` 是最后一帧 | SSE 帧完整性 |
-| 5 | `skill_invoked.skill.name == weather-query` 且 `via=command` | 技能真的被调用 |
+| 5 | `skill_invoked.skill.name == calculator` 且 `via=command` | 技能真的被调用 |
 | 6 | `mcp_call_finished.isError=false` 且 `structuredContent` 非空 | MCP 真的返回数据 |
 | 7 | 最终回答含 MCP 查到的 `21` | 回答来自工具结果 |
-| 8 | 停用 `weather-query` → `session_ready.skills` 不再含它、**不再发 `skill_invoked`** | 技能页启停**影响问答链路** |
-| 9 | 停用 `mock-weather` → 不再有 `mcp_call_*`，但 `skill_invoked` 仍在 | MCP 页启停**影响问答链路** |
+| 8 | 停用 `calculator` → `session_ready.skills` 不再含它、**不再发 `skill_invoked`** | 技能页启停**影响问答链路** |
+| 9 | 停用已连接的 MCP（如 `guanlang-kb`）→ 不再有 `mcp_call_*`，但 `skill_invoked` 仍在 | MCP 页启停**影响问答链路** |
 | 10 | 恢复启用后 MCP 重新 `connected` | 启停可逆 |
 | 11 | `/skill:calculator 3*7+1` → `skill_invoked=calculator` 且答案含 `22` | 技能脚本**真执行**（bash 跑 `calc.py`） |
 
@@ -123,8 +140,8 @@ BASE_URL=http://127.0.0.1:5175 bash scripts/e2e.sh   # 指定地址（可指向�
 | 1 | 打开 `/chat`，顶部状态条 | `mock/mock-model`、`技能 2 启用 / 0 停用`、`MCP 1／1 在线` |
 | 2 | 点「MCP + 技能全链路」→ 发送 | 右侧两张卡（技能 + MCP），事件流 10 帧，回答「北京当前 21℃，晴。」 → [`chat-full-chain.png`](docs/e2e/chat-full-chain.png) |
 | 3 | 点「仅技能」→ 发送 | 只有技能卡（calculator），最终回答「3*7+1 的结果是 22。」 |
-| 4 | `/skills` 停用 `weather-query` → 回 `/chat` 再发 `/skill:weather-query 北京天气怎么样？` | 状态条变 `技能 1 启用 / 1 停用`；轨迹**没有**技能卡（只有 MCP 卡） |
-| 5 | `/mcp` 停用 `mock-weather` → 再问天气 | 状态条 `MCP 0／1 在线`；轨迹只有技能卡，无 `mcp_call_*` |
+| 4 | `/skills` 停用 `calculator` → 回 `/chat` 再发 `/skill:calculator 帮我算一下 3*7+1` | 状态条变 `技能 1 启用 / 1 停用`；轨迹**没有**技能卡（只有 MCP 卡） |
+| 5 | `/mcp` 停用已连接的 MCP → 再问需要该工具的问题 | 状态条 `MCP 0／1 在线`；轨迹只有技能卡，无 `mcp_call_*` |
 | 6 | 两个页面恢复启用 | `MCP 1／1 在线`、`已连接`，工具列 `get_weather / get_air_quality` |
 
 ### 2.3 验收证据（`docs/e2e/`）

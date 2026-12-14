@@ -149,7 +149,7 @@ export default function McpPage() {
 
   const nameError = useMemo(() => {
     if (!form.name) return '必填：字母/数字/下划线/连字符';
-    if (!NAME_RE.test(form.name)) return '只允许字母、数字、下划线、连字符（如 mock-weather）';
+    if (!NAME_RE.test(form.name)) return '只允许字母、数字、下划线、连字符（如 kb-gateway）';
     return null;
   }, [form.name]);
 
@@ -366,7 +366,7 @@ export default function McpPage() {
             <input
               className="input mono"
               value={form.name}
-              placeholder="mock-weather"
+              placeholder="kb-gateway"
               onChange={(e) => setForm({ ...form, name: e.target.value })}
             />
           </Field>

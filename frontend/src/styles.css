@@ -700,31 +700,66 @@ pre,
 
 /* -------------------------------- 对话页 -------------------------------- */
 
-.chat-grid {
+/* 智能体页：会话列表 | 对话 | 调用轨迹（默认折叠成窄条） */
+.agent-shell {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 400px;
-  gap: 16px;
+  grid-template-columns: 236px minmax(0, 1fr) 420px;
+  gap: 14px;
 }
 
-@media (max-width: 1180px) {
+.agent-shell.trace-closed {
+  grid-template-columns: 236px minmax(0, 1fr) 56px;
+}
+
+@media (max-width: 1280px) {
+  .agent-shell,
+  .agent-shell.trace-closed {
+    grid-template-columns: 200px minmax(0, 1fr) 56px;
+  }
+
+  .agent-shell.trace-open {
+    grid-template-columns: 200px minmax(0, 1fr) 360px;
+  }
+}
+
+@media (max-width: 1080px) {
   /* 窄屏：单列流式布局。不要给 grid 行用 fr——
      auto 行的轨迹卡会吃掉全部高度，消息卡被压成 0px（实测 bug）。 */
   .chat-page {
     overflow-y: auto;
   }
 
-  .chat-grid {
+  .agent-shell,
+  .agent-shell.trace-closed,
+  .agent-shell.trace-open {
     flex: none;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
     grid-auto-rows: auto;
   }
 
+  .sessions-panel {
+    max-height: 200px;
+  }
+
   .messages-card {
     height: 62vh;
     min-height: 340px;
+  }
+
+  .trace-card.is-collapsed {
+    min-height: 44px;
+  }
+
+  .trace-card.is-collapsed .trace-toggle {
+    flex-direction: row;
+    height: auto;
+  }
+
+  .trace-card.is-collapsed .trace-toggle-label {
+    writing-mode: horizontal-tb;
   }
 
   .trace-list {
@@ -734,6 +769,128 @@ pre,
   .raw-list {
     max-height: 180px;
   }
+}
+
+/* 会话列表 */
+.sessions-panel {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055), var(--shadow-1);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.014);
+  font-size: 12.5px;
+  min-width: 0;
+}
+
+.session-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.session-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.session-item:hover {
+  background: var(--panel-2);
+}
+
+.session-item.active {
+  background: rgba(79, 125, 255, 0.14);
+  border-color: rgba(79, 125, 255, 0.42);
+}
+
+.session-title {
+  font-size: 12.5px;
+  font-weight: 560;
+  max-width: 100%;
+}
+
+.session-meta {
+  font-size: 11px;
+}
+
+/* 轨迹面板折叠态 */
+.trace-card.is-collapsed {
+  overflow: hidden;
+}
+
+.trace-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 10px 12px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.trace-toggle:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.trace-toggle-ico {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.trace-card.is-collapsed .trace-toggle {
+  flex-direction: column;
+  height: 100%;
+  border-bottom: none;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 14px 6px;
+}
+
+.trace-card.is-collapsed .trace-toggle-label {
+  writing-mode: vertical-rl;
+  letter-spacing: 0.22em;
+}
+
+.trace-item.agent {
+  border-color: rgba(79, 125, 255, 0.3);
+  background: linear-gradient(90deg, rgba(79, 125, 255, 0.08), var(--panel-2) 45%);
+}
+
+.trace-item.agent::before {
+  background: var(--brand);
+  box-shadow: 0 0 0 3px rgba(79, 125, 255, 0.16);
 }
 
 .messages-card,
@@ -1569,6 +1726,97 @@ pre,
   gap: 8px;
   padding: 12px 16px;
   border-top: 1px solid var(--line);
+}
+
+/* -------------------------------- 登录页 -------------------------------- */
+
+.login-wrap {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 28px 16px;
+}
+
+.login-card {
+  width: min(400px, 100%);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), var(--shadow-2);
+  padding: 22px 22px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 6px;
+}
+
+.login-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--panel-3);
+  border: 1px solid var(--line);
+}
+
+.login-tab {
+  flex: 1;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.login-tab.active {
+  background: linear-gradient(135deg, var(--brand), var(--brand-2));
+  color: #fff;
+  font-weight: 600;
+}
+
+.login-submit {
+  width: 100%;
+  padding: 9px 12px;
+}
+
+.login-foot {
+  margin: 2px 0 0;
+  line-height: 1.5;
+}
+
+/* 侧栏底部用户卡 */
+.user-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+}
+
+.user-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.user-name {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.user-sub {
+  font-size: 11px;
+  color: var(--muted);
 }
 
 /* -------------------------------- 其它 -------------------------------- */

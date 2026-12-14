@@ -96,7 +96,7 @@ export default function SkillsPage() {
   const nameError = useMemo(() => {
     if (!form.name) return '必填：小写字母/数字，单词间用 - 连接';
     if (form.name.length > 64) return 'name 不能超过 64 字符';
-    if (!NAME_RE.test(form.name)) return '不符合 ^[a-z0-9]+(?:-[a-z0-9]+)*$（例：weather-query）';
+    if (!NAME_RE.test(form.name)) return '不符合 ^[a-z0-9]+(?:-[a-z0-9]+)*$（例：invoice-check）';
     return null;
   }, [form.name]);
 
@@ -252,7 +252,7 @@ export default function SkillsPage() {
           <input
             className="input mono"
             value={form.name}
-            placeholder="weather-query"
+            placeholder="invoice-check"
             onChange={(e) => setForm({ ...form, name: e.target.value })}
           />
         </Field>

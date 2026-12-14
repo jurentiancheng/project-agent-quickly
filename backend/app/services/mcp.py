@@ -22,23 +22,10 @@ from ..pi.proc import build_env
 from ..pi.translator import normalize_server_name
 
 SERVER_NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+# 列表接口回显的凭据占位符；写回时会被过滤掉，不会覆盖真实值
+MASKED_SECRET = "***"
 SERVER_NAME_MAX = 64
 EXPOSURES = {"direct", "codemode", "deferred", "hidden"}
-
-DEFAULT_SERVER_NAME = "mock-weather"
-
-
-def _default_server_entry(settings: Settings) -> dict[str, Any]:
-    server_script = settings.mcp_servers_dir / "mock_weather_mcp.py"
-    return {
-        "command": "python3",
-        "args": [str(server_script)],
-        "env": {"MOCK_WEATHER_TZ": "Asia/Shanghai"},
-        "description": "本地天气查询 MCP 服务（Demo 用，演示 MCP 调用链路）",
-        "exposure": "direct",
-        "enabled": True,
-    }
-
 
 class McpService:
     def __init__(self, settings: Settings) -> None:
@@ -68,11 +55,10 @@ class McpService:
         self.invalidate_cache()
 
     def ensure_defaults(self) -> None:
-        """首次启动播种一个可调用的本地 MCP Server（不覆盖用户已有配置）。"""
+        """首次启动落一份空配置（不覆盖用户已有配置）；MCP 由用户在页面上自己加。"""
         if self.settings.mcp_config_path.exists():
             return
-        cfg = {"mcpServers": {DEFAULT_SERVER_NAME: _default_server_entry(self.settings)}}
-        self.save_config(cfg)
+        self.save_config({"mcpServers": {}})
 
     def invalidate_cache(self) -> None:
         self._probe_cache.clear()
@@ -127,6 +113,11 @@ class McpService:
         if problems:
             raise ApiError("MCP_INVALID", "；".join(problems), details={"field_errors": problems})
 
+    @staticmethod
+    def _strip_masked(mapping: dict[str, str]) -> dict[str, str]:
+        """把列表接口打码回来的 *** 过滤掉，避免把占位符写进真实配置。"""
+        return {k: v for k, v in mapping.items() if v != MASKED_SECRET}
+
     def add(self, payload: dict[str, Any]) -> dict[str, Any]:
         name = str(payload.get("name") or "").strip()
         self._validate(name, payload, creating=True)
@@ -140,13 +131,13 @@ class McpService:
             if payload.get("args"):
                 entry["args"] = list(payload["args"])
             if payload.get("env"):
-                entry["env"] = dict(payload["env"])
+                entry["env"] = self._strip_masked(dict(payload["env"]))
             if payload.get("cwd"):
                 entry["cwd"] = payload["cwd"]
         if payload.get("url"):
             entry["url"] = payload["url"]
             if payload.get("headers"):
-                entry["headers"] = dict(payload["headers"])
+                entry["headers"] = self._strip_masked(dict(payload["headers"]))
         if payload.get("description"):
             entry["description"] = payload["description"]
         # M1：不采信前端，强制 direct
@@ -163,8 +154,15 @@ class McpService:
             if payload.get(key) is not None:
                 raw[key] = payload[key]
         for key in ("args", "env", "headers"):
-            if payload.get(key) is not None:
-                raw[key] = payload[key]
+            value = payload.get(key)
+            if value is None:
+                continue
+            if key in ("env", "headers") and isinstance(value, dict):
+                stripped = self._strip_masked(value)
+                if value and not stripped:
+                    continue  # 前端把打码值原样回传，视为没改
+                value = stripped
+            raw[key] = value
         if payload.get("exposure") is not None:
             raw["exposure"] = payload["exposure"]
         if payload.get("enabled") is not None:
